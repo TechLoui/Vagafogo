@@ -1272,36 +1272,153 @@ function GalleryPanel({ onMessage, onError }: { onMessage: (text: string) => voi
 function WhatsappPanel({ status, onReload, onMessage, onError }: { status: AgentStatus; onReload: () => Promise<void>; onMessage: (text: string) => void; onError: (error: unknown) => void }) {
   const [qr, setQr] = useState("");
   const [connecting, setConnecting] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [connectionState, setConnectionState] = useState("");
+  const [retryAfter, setRetryAfter] = useState<number | null>(null);
+  const [diagnostic, setDiagnostic] = useState("");
   const [phone, setPhone] = useState(() => formatPhone("5562991150376"));
   const [text, setText] = useState("Teste do Agente Vagafogo. Se você recebeu esta mensagem, a conexão está funcionando.");
   const [sending, setSending] = useState(false);
+  const latest = useRef({ status, onReload, onMessage, onError });
+  latest.current = { status, onReload, onMessage, onError };
+  const mounted = useRef(true);
+  const version = useRef(0);
+  const operation = useRef<'connect' | 'logout' | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  const testController = useRef<AbortController | null>(null);
+  const requested = useRef(false);
+  const alive = (id: number) => mounted.current && version.current === id;
+  const errorText = (value: unknown): string => {
+    if (typeof value === 'string') return value;
+    if (!value || typeof value !== 'object') return '';
+    const detail = value as { message?: unknown; code?: unknown; statusCode?: unknown };
+    const code = detail.statusCode ?? detail.code;
+    return typeof detail.message === 'string' ? `${detail.message}${code != null ? ` (${String(code)})` : ''}` : typeof code === 'number' || typeof code === 'string' ? String(code) : '';
+  };
+  const friendlyError = (value: string) => /\b405\b/.test(value)
+    ? 'O WhatsApp recusou a conexão (405). Aguarde a próxima tentativa do gateway e consulte novamente.'
+    : value;
+  const pause = (milliseconds: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => {
+    if (signal.aborted) { reject(new DOMException('Consulta cancelada', 'AbortError')); return; }
+    const abort = () => { window.clearTimeout(timer); signal.removeEventListener('abort', abort); reject(new DOMException('Consulta cancelada', 'AbortError')); };
+    const timer = window.setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, milliseconds);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+
+  const abortRequests = useCallback(() => {
+    version.current++; requested.current = false; operation.current = null; controller.current?.abort(); testController.current?.abort();
+  }, []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; abortRequests(); };
+  }, [abortRequests]);
+
+  useEffect(() => {
+    if (!(status.ready || status.connected) || !requested.current) return;
+    requested.current = false;
+    const id = ++version.current;
+    controller.current?.abort(); controller.current = null; operation.current = null;
+    setConnecting(false); setQr(''); setDiagnostic(''); setRetryAfter(null); setConnectionState('connected');
+    setProgress('WhatsApp reconectado com sucesso.');
+    void latest.current.onReload().then(() => {
+      if (mounted.current && version.current === id) latest.current.onMessage('WhatsApp reconectado com sucesso.');
+    }).catch((caught) => { if (mounted.current && version.current === id) latest.current.onError(caught); });
+  }, [status.ready, status.connected]);
+
+  const finishConnected = async (id: number) => {
+    if (!alive(id)) return;
+    requested.current = false;
+    setQr(''); setDiagnostic(''); setRetryAfter(null); setConnectionState('connected');
+    setProgress('WhatsApp reconectado com sucesso.');
+    await latest.current.onReload();
+    if (alive(id)) latest.current.onMessage('WhatsApp reconectado com sucesso.');
+  };
 
   const connect = async () => {
-    setConnecting(true); setQr("");
+    if (operation.current) return;
+    const id = ++version.current;
+    const request = new AbortController();
+    controller.current = request; operation.current = 'connect'; requested.current = true;
+    setConnecting(true); setQr(''); setDiagnostic(''); setConnectionState('connecting'); setRetryAfter(null); setProgress('Consultando a conexão do WhatsApp…');
     try {
       for (let attempt = 0; attempt < 20; attempt += 1) {
+        if (!alive(id)) return;
+        if (latest.current.status.ready || latest.current.status.connected) { await finishConnected(id); return; }
+        let data: { qrCode?: string; ready?: boolean; connected?: boolean; state?: string; lastError?: unknown; retryAfterMs?: number; message?: string };
         try {
-          const data = await api("/crm/agente/qrcode") as { qrCode?: string };
-          if (data.qrCode) { setQr(data.qrCode); return; }
+          data = await api('/crm/agente/qrcode', { signal: request.signal }) as typeof data;
         } catch (caught) {
+          if (!alive(id) || request.signal.aborted) return;
           if (attempt > 0) throw caught;
+          setProgress('Não foi possível consultar o gateway. Tentando novamente…');
+          await pause(2_000, request.signal);
+          continue;
         }
-        await new Promise((resolve) => window.setTimeout(resolve, 2_000));
-        await onReload();
-        if (status.ready) return;
+        if (!alive(id)) return;
+        if (data.ready === true || data.connected === true) { await finishConnected(id); return; }
+        if (data.qrCode) { setQr(data.qrCode); setProgress(''); setRetryAfter(null); setDiagnostic(''); return; }
+        const delay = typeof data.retryAfterMs === 'number' && Number.isFinite(data.retryAfterMs) && data.retryAfterMs > 0
+          ? Math.max(500, Math.min(60_000, data.retryAfterMs)) : 2_000;
+        setProgress(typeof data.message === 'string' && data.message.trim() ? data.message : 'Aguardando o gateway preparar a conexão.');
+        setConnectionState(typeof data.state === 'string' ? data.state : 'pending');
+        setDiagnostic(errorText(data.lastError)); setRetryAfter(delay);
+        await latest.current.onReload();
+        if (!alive(id)) return;
+        if (latest.current.status.ready || latest.current.status.connected) { await finishConnected(id); return; }
+        await pause(delay, request.signal);
       }
-      throw new Error("O QR Code não foi gerado dentro do prazo.");
-    } catch (caught) { onError(caught); } finally { setConnecting(false); }
+      if (alive(id)) { setRetryAfter(null); setProgress('A conexão ainda está em preparação. Aguarde o gateway e consulte o QR Code novamente.'); }
+    } catch (caught) {
+      if (alive(id) && !request.signal.aborted) { setDiagnostic(errorText(caught)); setRetryAfter(null); latest.current.onError(new Error(friendlyError(errorText(caught)) || 'Não foi possível consultar o gateway. Tente novamente.')); }
+    } finally {
+      if (alive(id)) { controller.current = null; operation.current = null; setConnecting(false); }
+    }
+  };
+  const cancel = () => {
+    if (operation.current !== 'connect') return;
+    version.current++; requested.current = false; controller.current?.abort(); controller.current = null; operation.current = null;
+    setConnecting(false); setRetryAfter(null); setProgress('Consulta interrompida.');
+  };
+  const disconnect = async () => {
+    if (operation.current === 'logout') return;
+    const id = ++version.current;
+    controller.current?.abort(); requested.current = false;
+    const request = new AbortController();
+    controller.current = request; operation.current = 'logout';
+    testController.current?.abort(); testController.current = null;
+    setSending(false); setConnecting(false); setDisconnecting(true); setQr(''); setProgress(''); setRetryAfter(null); setDiagnostic('');
+    try {
+      await api('/crm/agente/logout', { method: 'POST', signal: request.signal });
+      if (!alive(id)) return;
+      await latest.current.onReload();
+      if (alive(id)) latest.current.onMessage('WhatsApp desconectado.');
+    } catch (caught) { if (alive(id) && !request.signal.aborted) latest.current.onError(caught); }
+    finally { if (alive(id)) { controller.current = null; operation.current = null; setDisconnecting(false); } }
   };
 
   const canSend = Boolean(status.ready && status.contactControls?.ready !== false);
+  const sendTest = async () => {
+    if (testController.current || operation.current === 'logout' || !latest.current.status.ready || latest.current.status.contactControls?.ready === false || !phone || !text.trim()) return;
+    const request = new AbortController(); testController.current = request; setSending(true);
+    const active = () => mounted.current && testController.current === request && !request.signal.aborted;
+    try {
+      await api('/crm/agente/teste-whatsapp', { method: 'POST', body: JSON.stringify({ phone, text }), signal: request.signal });
+      if (active()) latest.current.onMessage('Mensagem de teste enviada.');
+    } catch (caught) { if (active()) latest.current.onError(caught); }
+    finally { if (active()) { testController.current = null; setSending(false); } }
+  };
+  const failure = diagnostic || (!status.ready ? status.lastError || '' : '') || status.contactControls?.lastError || '';
   return <div className="agent-two-columns">
     <article className="agent-card agent-whatsapp-card"><div className="agent-card__title"><span><FaWhatsapp /></span><div><h2>Número do agente</h2><p>Use apenas este gateway para o número conectado.</p></div></div><div className={`agent-connection-state ${status.ready ? "is-online" : ""}`}><i /><div><strong>{status.ready ? "Conectado e pronto" : "Desconectado"}</strong><span>{status.connectedNumber ? formatPhone(status.connectedNumber) : status.lastState || "Aguardando conexão"}</span></div></div>
-      {!status.ready ? <button className="agent-primary" onClick={() => void connect()} disabled={connecting}><FaPlug />{connecting ? "Gerando QR Code…" : "Conectar por QR Code"}</button> : <button className="agent-danger-outline" onClick={async () => { try { await api("/crm/agente/logout", { method: "POST" }); setQr(""); await onReload(); onMessage("WhatsApp desconectado."); } catch (caught) { onError(caught); } }}><FaUnlink /> Desconectar</button>}
+      {!status.ready ? <button className="agent-primary" onClick={() => void connect()} disabled={connecting || disconnecting}><FaPlug />{connecting ? "Aguardando conexão…" : "Conectar por QR Code"}</button> : <button className="agent-danger-outline" onClick={() => void disconnect()} disabled={disconnecting}><FaUnlink />{disconnecting ? 'Desconectando…' : 'Desconectar'}</button>}
+      {connecting && <button type="button" className="agent-link" onClick={cancel}>Cancelar consulta</button>}
+      {progress && <div className="agent-qr" role="status" aria-live="polite"><strong>{progress}</strong>{connecting && retryAfter ? <span>Nova consulta em {Math.ceil(retryAfter / 1000)}s.</span> : null}</div>}
       {qr ? <div className="agent-qr"><img src={qr} alt="QR Code do WhatsApp" /><strong>Escaneie em Aparelhos conectados</strong><span>WhatsApp → Menu → Aparelhos conectados → Conectar aparelho</span></div> : null}
-      {status.lastError || status.contactControls?.lastError ? <p className="agent-inline-error">{status.contactControls?.lastError || status.lastError}</p> : null}
+      {failure ? <p className="agent-inline-error">{friendlyError(failure)}</p> : null}
+      {connectionState || diagnostic ? <details style={{ marginTop: 12, fontSize: 12, lineHeight: 1.6 }}><summary>Diagnóstico da conexão</summary>{connectionState && <p>Estado: {connectionState}</p>}{diagnostic && <p>Última falha: {diagnostic}</p>}</details> : null}
     </article>
-    <article className="agent-card agent-test-card"><div className="agent-card__title"><span><FaPaperPlane /></span><div><h2>Disparo de teste</h2><p>Valide uma mensagem isolada antes de ativar os fluxos.</p></div></div><label>Telefone com DDI<input type="tel" inputMode="tel" value={phone} onChange={(event) => setPhone(formatPhone(event.target.value))} placeholder="+55 (62) 99999-9999" /></label><label>Mensagem<textarea value={text} onChange={(event) => setText(event.target.value)} /></label><button className="agent-primary" disabled={sending || !canSend || !phone || !text.trim()} onClick={async () => { setSending(true); try { await api("/crm/agente/teste-whatsapp", { method: "POST", body: JSON.stringify({ phone, text }) }); onMessage("Mensagem de teste enviada."); } catch (caught) { onError(caught); } finally { setSending(false); } }}><FaPaperPlane />{sending ? "Enviando…" : "Enviar teste"}</button><small>Contatos bloqueados não recebem nem mesmo disparos de teste.</small></article>
+    <article className="agent-card agent-test-card"><div className="agent-card__title"><span><FaPaperPlane /></span><div><h2>Disparo de teste</h2><p>Valide uma mensagem isolada antes de ativar os fluxos.</p></div></div><label>Telefone com DDI<input type="tel" inputMode="tel" value={phone} onChange={(event) => setPhone(formatPhone(event.target.value))} placeholder="+55 (62) 99999-9999" /></label><label>Mensagem<textarea value={text} onChange={(event) => setText(event.target.value)} /></label><button className="agent-primary" disabled={sending || disconnecting || !canSend || !phone || !text.trim()} onClick={() => void sendTest()}><FaPaperPlane />{sending ? "Enviando…" : "Enviar teste"}</button><small>Contatos bloqueados não recebem nem mesmo disparos de teste.</small></article>
   </div>;
 }
 
