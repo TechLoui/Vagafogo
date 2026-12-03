@@ -13,6 +13,7 @@ import { concluirLeadAgenteComReserva } from "../services/agentReservationTools"
 import { classificarDataDisparo, normalizarDataDisparo } from "../services/whatsappDispatchDate";
 import { normalizarStatusReserva } from "../services/reservaStatus";
 import { revalidateAffiliateWebhook } from "../services/affiliatesReferral";
+import { obterFirestoreAdmin } from "../services/firebaseAdmin";
 import { timingSafeEqual } from "crypto";
 
 type WebhookPayment = {
@@ -20,6 +21,7 @@ type WebhookPayment = {
   status?: string;
   billingType?: string;
   externalReference?: string;
+  value?: number;
 };
 
 type WebhookPayload = {
@@ -371,7 +373,11 @@ async function processTask(task: { payload: WebhookPayload; attempt: number }) {
       const externalId =
         task.payload?.payment?.externalReference ?? "sem-id";
 
-      if (task.attempt > MAX_RETRIES) {
+      // A correction owns the reservation briefly while Asaas and the saved
+      // composition are reconciled. Wait before sending an outdated summary.
+      const correctionPending = error instanceof Error && error.message === 'AGENT_PIX_CORRECTION_IN_PROGRESS';
+      const maxAttempts = correctionPending ? Math.max(MAX_RETRIES, 30) : MAX_RETRIES;
+      if (task.attempt > maxAttempts) {
         console.error(
           `[webhook] Falha definitiva ao processar ${externalId}:`,
           error,
@@ -380,7 +386,7 @@ async function processTask(task: { payload: WebhookPayload; attempt: number }) {
       }
 
       console.warn(
-        `[webhook] Tentativa ${task.attempt}/${MAX_RETRIES} para ${externalId}:`,
+        `[webhook] Tentativa ${task.attempt}/${maxAttempts} para ${externalId}:`,
         error,
       );
       await delay(RETRY_DELAY_MS);
@@ -424,7 +430,23 @@ export async function processarWebhookPagamento(payload: WebhookPayload) {
     return;
   }
 
-  const reservaExistente = reservaSnap.data() as Record<string, any>;
+  let reservaExistente = reservaSnap.data() as Record<string, any>;
+  if (reservaExistente.pixCorrecaoPendente === true) throw new Error('AGENT_PIX_CORRECTION_IN_PROGRESS');
+  const correctionId = String(reservaExistente.pixCorrectionOperationId ?? '');
+  if (correctionId) {
+    // The same dynamic Pix can have a different amount after correction. A
+    // delayed event must be checked against the current provider record.
+    const response = await fetch(`https://api.asaas.com/v3/payments/${encodeURIComponent(String(payment?.id ?? ''))}`, {
+      headers: { accept: 'application/json', access_token: process.env.ASAAS_API_KEY ?? '' },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error('AGENT_PIX_PAYMENT_REVALIDATION_FAILED');
+    const verified = await response.json();
+    if (verified.id !== payment?.id || verified.externalReference !== externalReference || verified.billingType !== 'PIX'
+      || Math.round(Number(verified.value) * 100) !== Math.round(Number(reservaExistente.valor) * 100)
+      || !shouldProcess(event, verified)) throw new Error('AGENT_PIX_PAYMENT_REVALIDATION_FAILED');
+    payment = verified;
+  }
   if (reservaExistente.commercialAttribution) {
     // A forged paid payload must never produce commission evidence or confirmation.
     const verified = await revalidateAffiliateWebhook(externalReference, String(payment?.id ?? ""));
@@ -442,7 +464,7 @@ export async function processarWebhookPagamento(payload: WebhookPayload) {
     return;
   }
 
-  await updateDoc(reservaRef, {
+  const paidPatch = {
     status: "pago",
     confirmada: true,
     dataPagamento: reservaExistente.dataPagamento ?? new Date(),
@@ -451,7 +473,33 @@ export async function processarWebhookPagamento(payload: WebhookPayload) {
       confirmada: true,
       criadoEm: reservaExistente.criadoEm,
     }),
-  });
+  };
+  const adminDb = obterFirestoreAdmin();
+  if (adminDb) {
+    const adminRef = adminDb.collection('reservas').doc(externalReference);
+    reservaExistente = await adminDb.runTransaction(async (tx) => {
+      const current = await tx.get(adminRef);
+      const data = current.data() as Record<string, any> | undefined;
+      if (!data) throw new Error('RESERVATION_NOT_FOUND');
+      if (data.pixCorrecaoPendente === true || String(data.pixCorrectionOperationId ?? '') !== correctionId) {
+        throw new Error('AGENT_PIX_CORRECTION_IN_PROGRESS');
+      }
+      const currentPayment = String(data.asaasPaymentId ?? data.pagamentoId ?? '');
+      if ((currentPayment && currentPayment !== payment?.id)
+        || /^(?:cancelad[oa]|canceled|cancelled|estornad[oa]|reembolsad[oa]|refunded|chargeback)$/.test(normalizarStatusReserva(data.status))) {
+        throw new Error('AGENT_PIX_PAYMENT_REVALIDATION_FAILED');
+      }
+      if (correctionId && (Math.round(Number(data.valor) * 100) !== Math.round(Number(payment?.value) * 100)
+        || String(data.asaasPaymentId ?? data.pagamentoId ?? '') !== payment?.id)) {
+        throw new Error('AGENT_PIX_PAYMENT_REVALIDATION_FAILED');
+      }
+      tx.update(adminRef, { ...paidPatch, dataPagamento: data.dataPagamento ?? paidPatch.dataPagamento });
+      return data;
+    });
+  } else {
+    if (correctionId) throw new Error('FIREBASE_ADMIN_UNAVAILABLE');
+    await updateDoc(reservaRef, paidPatch);
+  }
 
   const reserva: Record<string, any> = {
     ...reservaExistente,

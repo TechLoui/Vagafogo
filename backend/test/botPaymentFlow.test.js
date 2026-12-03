@@ -464,7 +464,7 @@ test("a mesma tentativa PIX simultânea não duplica reserva nem cobrança", asy
   assert.equal(memory.providerPosts.length, 1);
 });
 
-test("mudança de participantes e oferta invalida o resumo e o PIX do rascunho anterior", async (t) => {
+test("mudança de participantes e oferta invalida o resumo e o QR, preservando os IDs do PIX pendente", async (t) => {
   setup(t);
   const input = draft({ reservaId: "old-reservation", pagamentoId: "old-payment", pixLinkVagafogo: "https://vagafogo.com.br/reservar?old", pixCopiaCola: "old-pix" });
   await agent.salvarRascunhoReservaAgente(input);
@@ -473,9 +473,11 @@ test("mudança de participantes e oferta invalida o resumo e o PIX do rascunho a
     ofertaId: "trilha", participantesPorTipo: { ...PEOPLE, crianca: 1 }, idadesPorTipo: { crianca: [6], isento: [0] },
   });
   assert.equal(changed.dados.confirmouResumo, false);
-  assert.equal(changed.dados.pagamentoId, undefined);
+  assert.equal(changed.dados.pagamentoId, "old-payment");
+  assert.equal(changed.dados.pixCorrecaoPendente, true);
   assert.equal(changed.dados.pixCopiaCola, undefined);
-  assert.equal(changed.dados.reservaId, undefined);
+  assert.equal(changed.dados.pixLinkVagafogo, undefined);
+  assert.equal(changed.dados.reservaId, "old-reservation");
 });
 
 test("checkout novo não cobra uma data de visita passada ou impossível", async (t) => {
@@ -669,4 +671,51 @@ test("confirmação continua anunciando titular e preferência de mesa realmente
   assert.equal((await processarConfirmacaoReservaAgente("real-table-owner")).enviado, true);
   assert.match(memory.gatewayMessages[0].text, /solicitada acomodação com a reserva de Titular Real/);
   assert.doesNotMatch(memory.gatewayMessages[0].text, /Você quer sentar junto com alguém/);
+});
+
+test('webhook waits for a Pix correction before confirming or sending an outdated summary', async (t) => {
+  const memory = setup(t);
+  const response = await charge(checkout(), 'pix-correction-webhook-pending');
+  const id = response.body.reservaId;
+  memory.rows.set('reservas/' + id, { ...memory.value('reservas/' + id), pixCorrecaoPendente: true });
+  await assert.rejects(processarWebhookPagamento({ event: 'PAYMENT_RECEIVED', payment: {
+    id: response.body.cobranca.id, externalReference: id, billingType: 'PIX', status: 'RECEIVED', value: 180,
+  } }), /AGENT_PIX_CORRECTION_IN_PROGRESS/);
+  assert.equal(memory.value('reservas/' + id).confirmada, false);
+  assert.equal(memory.emails.length, 0);
+  assert.equal(memory.gatewayMessages.length, 0);
+});
+
+test('a corrected Pix confirms only the current provider amount and uses the corrected composition', async (t) => {
+  const memory = setup(t);
+  const response = await charge(checkout(), 'pix-correction-webhook-reconciled');
+  const id = response.body.reservaId;
+  memory.rows.set('reservas/' + id, { ...memory.value('reservas/' + id), valor: 230, participantes: 5,
+    pixCorrectionOperationId: 'correction-v2', pixCorrecaoPendente: false });
+  const payment = memory.providerPayments[0];
+  payment.status = 'RECEIVED';
+  const event = { event: 'PAYMENT_RECEIVED', payment: { id: payment.id, externalReference: id, billingType: 'PIX', status: 'RECEIVED', value: 180 } };
+  await assert.rejects(processarWebhookPagamento(event), /AGENT_PIX_PAYMENT_REVALIDATION_FAILED/);
+  assert.equal(memory.emails.length, 0);
+  payment.value = 230;
+  await processarWebhookPagamento(event);
+  assert.equal(memory.value('reservas/' + id).status, 'pago');
+  assert.equal(memory.emails[0][1].valor, 230);
+  assert.equal(memory.emails[0][1].participantes, 5);
+});
+
+test('a correction claimed between webhook read and commit prevents confirmation atomically', async (t) => {
+  const memory = setup(t);
+  const response = await charge(checkout(), 'pix-correction-webhook-race');
+  const id = response.body.reservaId;
+  const transaction = memory.db.runTransaction.bind(memory.db);
+  memory.db.runTransaction = async (callback) => {
+    memory.rows.set('reservas/' + id, { ...memory.value('reservas/' + id), pixCorrecaoPendente: true });
+    return transaction(callback);
+  };
+  await assert.rejects(processarWebhookPagamento({ event: 'PAYMENT_RECEIVED', payment: {
+    id: response.body.cobranca.id, externalReference: id, billingType: 'PIX', status: 'RECEIVED', value: 180,
+  } }), /AGENT_PIX_CORRECTION_IN_PROGRESS/);
+  assert.equal(memory.value('reservas/' + id).confirmada, false);
+  assert.equal(memory.emails.length, 0);
 });

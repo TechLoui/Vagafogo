@@ -7,6 +7,7 @@ import "dotenv/config";
 import webhookRouter, {
   iniciarProcessadorConfirmacoesReservaAgente,
   processarConfirmacaoReservaAgente,
+  processarWebhookPagamento,
 } from "./webhook";
 import apiRouter from "./api";
 import affiliatesRouter, { exigirGestaoLogoAgencia } from "./affiliates";
@@ -146,8 +147,10 @@ import {
   reservaAgenteTemConfirmacaoResumo,
   salvarRascunhoReservaAgente,
   simularReservaAgente,
+  sincronizarPixReservaCorrigida,
   validarParticipacaoSite,
 } from "../services/agentReservationTools";
+import { corrigirPixReservaAgente, concluirSincronizacaoPixCorrigido } from "../services/agentPixCorrection";
 import {
   alterarDisponibilidadeOperadorAgente,
   atualizarOperadorInternoAgente,
@@ -1568,6 +1571,42 @@ app.post('/internal/agente/eventos/inbound', exigirServicoAgente, async (req, re
   await registrarRespostaCampanhaExterna({ telefone, mensagem, messageId, recebidoEm: new Date() });
   res.status(202).json({ ok: true });
 });
+
+const corrigirPixAgenteHandler = async (req: express.Request, res: Response) => {
+  try {
+    const result = await corrigirPixReservaAgente({
+      ...(req.body ?? {}),
+      ...(req.params.id ? { reservaId: req.params.id } : {}),
+    });
+    if (result.status === 'reconciling') {
+      res.status(202).json(result);
+      return;
+    }
+    if (result.status === 'updated') {
+      try {
+        await sincronizarPixReservaCorrigida(result.reservaId, result.cobranca.id, result.cobranca, result.snapshot);
+        await concluirSincronizacaoPixCorrigido(result.reservaId, result.operationId);
+        if (['CONFIRMED', 'RECEIVED', 'PAID'].includes(result.cobranca.status)) {
+          await processarWebhookPagamento({ event: 'PAYMENT_RECEIVED', payment: {
+            id: result.cobranca.id, billingType: 'PIX', status: result.cobranca.status,
+            externalReference: result.reservaId, value: result.valor,
+          } });
+        }
+      } catch {
+        res.status(202).json({ status: 'reconciling', reservaId: result.reservaId,
+          operationId: result.operationId, motivo: 'contextos_em_sincronizacao' });
+        return;
+      }
+    }
+    res.json(result);
+  } catch (error) {
+    const detail = error as { code?: unknown; statusCode?: unknown; message?: unknown };
+    const status = typeof detail.statusCode === 'number' && detail.statusCode >= 400 && detail.statusCode <= 599 ? detail.statusCode : 400;
+    res.status(status).json({ error: typeof detail.code === 'string' ? detail.code : 'AGENT_PIX_CORRECTION_FAILED' });
+  }
+};
+app.post('/internal/agente/ferramentas/corrigir-pix', exigirServicoAgente, corrigirPixAgenteHandler);
+app.post('/crm/agente/reservas/:id/corrigir-pix', exigirAdminCrm, corrigirPixAgenteHandler);
 
 app.post('/internal/agente/ferramentas/criar-pix', exigirServicoAgente, async (req, res) => {
   const idempotencyKey = String(req.body?.idempotencyKey ?? "").trim();

@@ -1051,6 +1051,128 @@ const checkoutTokenHash = (token: string) => createHash("sha256")
   .update(`agente-checkout:v1\0${token}`)
   .digest("hex");
 
+const exigirPixSemCorrecaoPendente = async (
+  db: FirebaseFirestore.Firestore,
+  reservaId: string,
+  reservation?: Record<string, any>,
+) => {
+  const stored = reservation ?? (await db.collection("reservas").doc(reservaId).get()).data();
+  if (stored?.pixCorrecaoPendente === true
+    || ["processing", "reconciling", "awaiting_sync"].includes(String(stored?.pixCorrectionState ?? "").toLowerCase())) {
+    throw new Error("AGENT_PIX_CORRECTION_PENDING");
+  }
+  const drafts = await db.collection(AGENT_RESERVATION_DRAFTS_COLLECTION).where("dados.reservaId", "==", reservaId).get();
+  if (drafts.docs.some((item) => item.data()?.dados?.pixCorrecaoPendente === true)) {
+    throw new Error("AGENT_PIX_CORRECTION_PENDING");
+  }
+};
+
+export type CobrancaPixReservaCorrigida = {
+  id: string;
+  billingType?: "PIX";
+  status?: string;
+  pixKey?: string | null;
+  qrCodeImage?: string | null;
+  expirationDate?: string | null;
+  invoiceUrl?: string | null;
+};
+
+export type SnapshotPixReservaCorrigida = {
+  valor: number;
+  participantes: number;
+  participantesPorTipo: Record<string, number>;
+  idadesPorTipo: Record<string, number[]>;
+  gruposParticipacao?: unknown[];
+  horariosPorPacote: Record<string, string>;
+  horario: string;
+  data: string;
+  oferta: { tipo: "pacote" | "combo"; id: string; nome: string; pacoteIds: string[] };
+  confirmouResumo: true;
+  perguntasPersonalizadas?: unknown[];
+  temPet?: boolean;
+  confirmouCarteirinhaBariatrica?: boolean;
+};
+
+/** Refreshes cached views only after the provider and reservation have been corrected by the caller. */
+export const sincronizarPixReservaCorrigida = async (
+  reservaIdValue: string,
+  paymentIdValue: string,
+  cobranca: CobrancaPixReservaCorrigida,
+  snapshot: SnapshotPixReservaCorrigida,
+) => {
+  const reservaId = clean(reservaIdValue, 100), paymentId = clean(paymentIdValue, 100);
+  if (!reservaId || reservaId !== reservaIdValue || /[\\/]/.test(reservaId)
+    || !paymentId || paymentId !== paymentIdValue || cobranca.id !== paymentId
+    || (cobranca.billingType !== undefined && cobranca.billingType !== "PIX")
+    || !Number.isFinite(snapshot.valor) || snapshot.valor < 0 || snapshot.confirmouResumo !== true) {
+    throw new Error("AGENT_PIX_CORRECTION_SNAPSHOT_INVALID");
+  }
+  const db = obterFirestoreAdmin();
+  if (!db) throw new Error("FIREBASE_ADMIN_UNAVAILABLE");
+  const [attempts, checkouts, drafts] = await Promise.all([
+    db.collection("_payment_idempotency").where("reservaId", "==", reservaId).get(),
+    db.collection(AGENT_CHECKOUT_HANDOFFS_COLLECTION).where("reservaId", "==", reservaId).get(),
+    db.collection(AGENT_RESERVATION_DRAFTS_COLLECTION).where("dados.reservaId", "==", reservaId).get(),
+  ]);
+  const composition = {
+    tipoOferta: snapshot.oferta.tipo, ofertaId: snapshot.oferta.id, ofertaNome: snapshot.oferta.nome,
+    pacoteIds: [...snapshot.oferta.pacoteIds], data: snapshot.data, horario: snapshot.horario,
+    horariosPorPacote: { ...snapshot.horariosPorPacote }, participantesPorTipo: { ...snapshot.participantesPorTipo },
+    idadesPorTipo: mapaIdadesInteiras(snapshot.idadesPorTipo), participantes: snapshot.participantes,
+    ...(snapshot.gruposParticipacao !== undefined ? { gruposParticipacao: snapshot.gruposParticipacao } : {}),
+    ...(snapshot.perguntasPersonalizadas !== undefined ? { perguntasPersonalizadas: customQuestionAnswers(snapshot.perguntasPersonalizadas) } : {}),
+    ...(typeof snapshot.temPet === "boolean" ? { temPet: snapshot.temPet } : {}),
+    ...(typeof snapshot.confirmouCarteirinhaBariatrica === "boolean" ? { confirmouCarteirinhaBariatrica: snapshot.confirmouCarteirinhaBariatrica } : {}),
+  };
+  // Replace, rather than merge, the cached QR fields: an unavailable new QR can
+  // never silently fall back to the previous amount's copy/paste code or image.
+  const charge = { id: paymentId, billingType: "PIX", ...(cobranca.status ? { status: cobranca.status } : {}),
+    value: snapshot.valor, invoiceUrl: cobranca.invoiceUrl ?? null,
+    pixKey: cobranca.pixKey ?? null, qrCodeImage: cobranca.qrCodeImage ?? null, expirationDate: cobranca.expirationDate ?? null };
+  return db.runTransaction(async (tx) => {
+    const reservation = await tx.get(db.collection("reservas").doc(reservaId));
+    const expected = clean(reservation.data()?.asaasPaymentId ?? reservation.data()?.pagamentoId, 100);
+    if (!reservation.exists || expected !== paymentId) throw new Error("AGENT_PIX_CORRECTION_PAYMENT_MISMATCH");
+    const [freshAttempts, freshCheckouts, freshDrafts] = await Promise.all([
+      Promise.all(attempts.docs.map((item) => tx.get(item.ref))),
+      Promise.all(checkouts.docs.map((item) => tx.get(item.ref))),
+      Promise.all(drafts.docs.map((item) => tx.get(item.ref))),
+    ]);
+    let tentativasAtualizadas = 0, checkoutsAtualizados = 0, rascunhosAtualizados = 0;
+    for (const item of freshAttempts) {
+      const current = item.data();
+      if (!current || current.reservaId !== reservaId || (current.paymentId && current.paymentId !== paymentId)) continue;
+      const response = current.responseBody && typeof current.responseBody === "object" ? current.responseBody : {};
+      tx.update(item.ref, { paymentId, responseBody: { ...response, status: "ok", reservaId,
+        ...composition, valor: snapshot.valor, cobranca: { ...(response.cobranca ?? {}), ...charge } }, atualizadoEm: FieldValue.serverTimestamp() });
+      tentativasAtualizadas++;
+    }
+    for (const item of freshCheckouts) {
+      const current = item.data();
+      if (!current || current.reservaId !== reservaId || (current.paymentId && current.paymentId !== paymentId)) continue;
+      const payload = current.payload && typeof current.payload === "object" ? current.payload : {};
+      if (payload.tipo !== "pix_existente" && payload.formaPagamento !== "PIX") continue;
+      tx.update(item.ref, { paymentId, pixCorrecaoPendente: false, payload: { ...payload, ...composition,
+        formaPagamento: "PIX", valorValidado: snapshot.valor, reservaId, paymentId,
+        pixKey: charge.pixKey, qrCodeImage: charge.qrCodeImage, pixExpirationDate: charge.expirationDate,
+        pixCorrecaoPendente: false }, atualizadoEm: FieldValue.serverTimestamp() });
+      checkoutsAtualizados++;
+    }
+    for (const item of freshDrafts) {
+      const current = item.data();
+      const dados = current?.dados;
+      if (!dados || dados.reservaId !== reservaId || (dados.pagamentoId && dados.pagamentoId !== paymentId)) continue;
+      const refreshed = { ...dados, ...composition, formaPagamento: "PIX", reservaId, pagamentoId: paymentId,
+        confirmouResumo: true, pixCorrecaoPendente: false };
+      if (charge.pixKey) refreshed.pixCopiaCola = charge.pixKey;
+      else delete refreshed.pixCopiaCola;
+      tx.update(item.ref, { dados: refreshed, atualizadoEm: FieldValue.serverTimestamp() });
+      rascunhosAtualizados++;
+    }
+    return { tentativasAtualizadas, checkoutsAtualizados, rascunhosAtualizados };
+  });
+};
+
 export const criarLinkCartaoAgente = async (input: AgentAvailabilityInput) => {
   if (!reservaAgenteTemConfirmacaoResumo(input)) throw new Error("AGENT_CHECKOUT_SUMMARY_CONFIRMATION_REQUIRED");
   const availability = await simularReservaAgente(input);
@@ -1179,6 +1301,7 @@ export const criarLinkPixExistenteAgente = async (input: {
   if (!leadPhoneVariants(reservationPhone).some((value) => leadPhoneVariants(telefone).includes(value))) {
     throw new Error("AGENT_EXISTING_PIX_PHONE_MISMATCH");
   }
+  await exigirPixSemCorrecaoPendente(db, reservaId, reservation);
 
   const attempts = await db.collection("_payment_idempotency")
     .where("paymentId", "==", paymentId)
@@ -1312,8 +1435,13 @@ export const obterCheckoutAgente = async (tokenValue: unknown) => {
     await ref.delete();
     throw new Error("AGENT_CHECKOUT_EXPIRED");
   }
-  await ref.set({ acessos: FieldValue.increment(1), ultimoAcessoEm: FieldValue.serverTimestamp() }, { merge: true });
   const payload = stored.payload as Record<string, unknown>;
+  if (payload.tipo === "pix_existente" || payload.formaPagamento === "PIX") {
+    if (stored.pixCorrecaoPendente === true || payload.pixCorrecaoPendente === true) throw new Error("AGENT_PIX_CORRECTION_PENDING");
+    const reservationId = clean(stored.reservaId ?? payload.reservaId, 100);
+    if (reservationId) await exigirPixSemCorrecaoPendente(db, reservationId);
+  }
+  await ref.set({ acessos: FieldValue.increment(1), ultimoAcessoEm: FieldValue.serverTimestamp() }, { merge: true });
   return payload.formaPagamento === "CREDIT_CARD" ? {
     ...payload,
     checkoutToken: token,
@@ -1494,17 +1622,27 @@ export const salvarRascunhoReservaAgente = async (input: AgentReservationDraftIn
   ].some((key) => owns(patch, key) && previous[key] !== undefined
     && compararValorRascunho(previous[key]) !== compararValorRascunho(dados[key]));
   if (composicaoAlterada) {
-    if (patch.confirmouResumo !== true) dados.confirmouResumo = false;
+    dados.confirmouResumo = false;
     let reservaPaga = previous.reservaConfirmada === true;
     if (!reservaPaga && typeof previous.reservaId === "string" && previous.reservaId) {
       const reserva = await db.collection("reservas").doc(previous.reservaId).get();
       reservaPaga = reserva.exists && reservaEstaConfirmada(reserva.data());
     }
     if (!reservaPaga) {
-      for (const key of ["reservaId", "pagamentoId", "pixLinkVagafogo", "pixCopiaCola"]) {
-        if (!owns(patch, key)) delete dados[key];
-      }
+      if (previous.reservaId) dados.reservaId = previous.reservaId;
+      if (previous.pagamentoId) dados.pagamentoId = previous.pagamentoId;
+      if (dados.reservaId && dados.pagamentoId) dados.pixCorrecaoPendente = true;
+      delete dados.pixLinkVagafogo;
+      delete dados.pixCopiaCola;
     }
+  }
+  if (previous.pixCorrecaoPendente === true) {
+    if (previous.reservaId) dados.reservaId = previous.reservaId;
+    if (previous.pagamentoId) dados.pagamentoId = previous.pagamentoId;
+  }
+  if (dados.pixCorrecaoPendente === true) {
+    delete dados.pixLinkVagafogo;
+    delete dados.pixCopiaCola;
   }
   const now = new Date();
   const expiresAt = new Date(now.getTime() + AGENT_RESERVATION_DRAFT_TTL_MS);
