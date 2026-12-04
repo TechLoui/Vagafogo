@@ -98,7 +98,6 @@ const EMAIL_TEMPLATE_PADRAO = [
   "",
   "Seu pagamento foi confirmado e sua reserva esta garantida.",
   "",
-  "Codigo da reserva: {codigoReserva}",
   "Atividade: {atividade}",
   "Data: {datareserva}",
   "Horario: {horario}",
@@ -458,6 +457,17 @@ function aplicarTemplate(template: string, dados: Record<string, string>) {
   });
 }
 
+function removerCodigoConfirmacao(texto: string, codigoReserva?: string) {
+  const referencias = ["\\{\\{?\\s*codigoReserva\\s*\\}\\}?"];
+  if (codigoReserva?.trim()) referencias.push(escapeRegExp(codigoReserva.trim()));
+  const referencia = `(?:${referencias.join("|")})`;
+  return texto
+    .replace(new RegExp(`^[\\t ]*(?:[*•-]\\s*)?c[oó]digo(?:\\s+da\\s+reserva)?\\s*[:#-]?\\s*${referencia}[\\t ]*[.!]?[\\t ]*(?:\\r?\\n|$)`, "gmi"), "")
+    .replace(new RegExp(referencia, "gi"), "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 async function obterConfigEmail(): Promise<EmailConfig> {
   try {
     const snap = await getDoc(doc(db, "configuracoes", "email"));
@@ -479,7 +489,6 @@ async function obterConfigMensagens(): Promise<MensagensEmailConfig> {
 }
 
 function buildEmailHtml({
-  codigoReserva,
   nome,
   atividade,
   data,
@@ -488,7 +497,6 @@ function buildEmailHtml({
   valor,
 }: EmailConfirmacaoPayload) {
   const detalhes = [
-    codigoReserva ? `* Codigo da reserva: ${codigoReserva}` : "",
     `* Atividade: ${atividade}`,
     `* Data: ${formatarDataReserva(data)}`,
     `* Horario: ${horario}`,
@@ -517,8 +525,8 @@ function buildEmailHtml({
 
 async function buildEmailConfirmacao(payload: EmailConfirmacaoPayload) {
   const config = await obterConfigMensagens();
-  const template = (config.mensagemConfirmacaoEmail || EMAIL_TEMPLATE_PADRAO).trim();
-  const subject = (config.assuntoConfirmacaoEmail || EMAIL_SUBJECT_PADRAO).trim();
+  const template = removerCodigoConfirmacao((config.mensagemConfirmacaoEmail || EMAIL_TEMPLATE_PADRAO).trim(), payload.codigoReserva);
+  const subject = removerCodigoConfirmacao((config.assuntoConfirmacaoEmail || EMAIL_SUBJECT_PADRAO).trim(), payload.codigoReserva) || EMAIL_SUBJECT_PADRAO;
 
   if (!template) {
     return {
@@ -528,7 +536,7 @@ async function buildEmailConfirmacao(payload: EmailConfirmacaoPayload) {
     };
   }
 
-  const text = aplicarTemplate(template, montarDadosEmail(payload));
+  const text = removerCodigoConfirmacao(aplicarTemplate(template, montarDadosEmail(payload)), payload.codigoReserva);
   return {
     subject,
     html: renderEmailLayout({

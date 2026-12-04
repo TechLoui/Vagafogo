@@ -318,6 +318,9 @@ test("webhook confirma PIX e envia confirmação uma vez preservando idades", as
   assert.deepEqual(saved.gruposParticipacao[0].idadesPorTipo, AGES);
   assert.equal(memory.gatewayMessages.length, 1);
   assert.match(memory.gatewayMessages[0].text, /6, 10 anos/);
+  assert.doesNotMatch(memory.gatewayMessages[0].text, /c[oó]digo\s*:/i);
+  assert.equal(memory.gatewayMessages[0].text.includes(response.body.reservaId), false);
+  assert.match(memory.gatewayMessages[0].text, /Consulte sua reserva pelo CPF em:\nhttps:\/\/vagafogo\.com\.br\/minha-reserva/);
   const originalDate = Timestamp.fromMillis(1_700_000_000_000);
   memory.rows.set("reservas/" + response.body.reservaId, { ...saved, dataPagamento: originalDate });
   await processarWebhookPagamento(payload);

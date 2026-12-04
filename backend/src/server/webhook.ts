@@ -68,7 +68,7 @@ const formatarDataReserva = (value: unknown) => {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : String(value ?? "");
 };
 
-const mensagemConfirmacaoAgente = async (reservaId: string, reserva: Record<string, any>) => {
+const mensagemConfirmacaoAgente = async (reserva: Record<string, any>) => {
   const name = String(reserva.nome ?? reserva.Nome ?? "").trim().split(/\s+/)[0] || "cliente";
   const activity = String(reserva.atividade ?? reserva.Atividade ?? "experiencia Vagafogo").trim();
   const date = formatarDataReserva(reserva.data ?? reserva.Data);
@@ -177,7 +177,6 @@ const mensagemConfirmacaoAgente = async (reservaId: string, reserva: Record<stri
     "",
     `Sua reserva foi concluída com sucesso.`,
     "A confirmação foi automática; não é necessário enviar comprovante.",
-    `Código: ${reservaId}`,
     `Data: ${date || "—"}`,
     ...(details.length ? ["", reserva.comboId ? `Combo: ${activity}` : `Experiência: ${activity}`, ...details] : [`Experiência: ${activity}${time ? ` às ${time}` : ""}`]),
     ...(participantLines.length ? ["", "Participantes:", ...participantLines] : []),
@@ -186,7 +185,7 @@ const mensagemConfirmacaoAgente = async (reservaId: string, reserva: Record<stri
     "🚗 Durante o trajeto, fique atento às placas indicando a estrada de acesso à Fazenda Vagafogo.",
     "📍 https://maps.app.goo.gl/47wbDVWwAHQuKho86",
     "",
-    "Consulte sua reserva em:",
+    "Consulte sua reserva pelo CPF em:",
     "https://vagafogo.com.br/minha-reserva",
     "",
     "Esperamos você na Vagafogo! 🌿",
@@ -203,7 +202,7 @@ const enviarConfirmacaoPeloAgente = async (reservaId: string, reserva: Record<st
     method: "POST",
     body: {
       phone,
-      text: await mensagemConfirmacaoAgente(reservaId, reserva),
+      text: await mensagemConfirmacaoAgente(reserva),
       requestId: `reserva-confirmada:${reservaId}:${phone}${requestSuffix}`,
       contactName: String(reserva.nome ?? reserva.Nome ?? "").trim().slice(0, 120),
       notAfterDate: reservationDate,
