@@ -7,9 +7,12 @@ import { parseBookingPrefill } from "../utils/bookingPrefill";
 import type { AffiliateReferral } from "../features/affiliateReferral";
 import { AgencyLogo } from "../features/affiliates/AgencyLogo";
 import { brandThemeStyle } from "../features/affiliates/affiliateBranding";
+import { useReferralBooking } from "../features/useReferralBooking";
 
 export function Reserva({ agencyReferral }: { agencyReferral?: AffiliateReferral } = {}) {
   const [searchParams] = useSearchParams();
+  const isReferralBooking = useReferralBooking();
+  const hideContact = isReferralBooking || Boolean(agencyReferral);
   const initialPrefill = useMemo(() => parseBookingPrefill(searchParams), [searchParams]);
   const isCheckoutModal = searchParams.get("checkout_modal") === "1";
   const experienceParam = searchParams.get("experiencia");
@@ -91,7 +94,7 @@ export function Reserva({ agencyReferral }: { agencyReferral?: AffiliateReferral
             </div>
           </div>}
 
-          {isCheckoutModal ? (
+          {isCheckoutModal || hideContact ? (
             <div className="h-10 w-[78px] shrink-0 sm:w-[110px]" aria-hidden="true" />
           ) : (
             <button
@@ -143,10 +146,10 @@ export function Reserva({ agencyReferral }: { agencyReferral?: AffiliateReferral
 
       <footer className="reserva-footer relative z-10 hidden shrink-0 border-t border-[#8B4F23]/10 bg-white/50 px-4 py-1.5 text-center xl:block">
         <p className="text-xs text-gray-400">
-          © {new Date().getFullYear()} Santuário Vagafogo · Pirenópolis, GO ·{" "}
-          <a href="/?atendimento=1" className="text-[#8B4F23] hover:underline">
+          © {new Date().getFullYear()} Santuário Vagafogo · Pirenópolis, GO
+          {!hideContact && <> ·{" "}<a href="/?atendimento=1" className="text-[#8B4F23] hover:underline">
             (62) 99222-5471
-          </a>
+          </a></>}
         </p>
       </footer>
     </div>

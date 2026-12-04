@@ -18,6 +18,12 @@ const API_BASE = import.meta.env?.VITE_API_BASE ?? 'https://vagafogo-production.
 let pending: { key: string; promise: Promise<AffiliateReferral | null> } | null = null;
 let revision = 0;
 let memoryReferral: AffiliateReferral | null = null;
+const referralListeners = new Set<() => void>();
+export const subscribeAffiliateReferral = (listener: () => void) => {
+  referralListeners.add(listener);
+  return () => { referralListeners.delete(listener); };
+};
+const notifyReferral = () => { referralListeners.forEach((listener) => listener()); };
 
 const RESERVED_PATHS = new Set(['admin', 'agente', 'agencia', 'afiliados', 'api', 'assets', 'brunch', 'crm', 'educacao-ambiental', 'formulario', 'historia', 'index', 'login', 'minha-reserva', 'parceiro', 'planeje-sua-visita', 'reservar', 'trilha', 'output', 'backend', 'frontend', 'public', 'static']);
 const canonicalSlug = (value: unknown) => typeof value === 'string' && value.length >= 3 && value.length <= 60
@@ -79,6 +85,7 @@ export const currentAffiliateContextToken = () => {
 const discardStored = () => {
   memoryReferral = null;
   try { window.sessionStorage.removeItem(STORAGE_KEY); } catch { /* storage is optional */ }
+  notifyReferral();
 };
 
 export const clearAffiliateReferral = () => {
@@ -139,6 +146,7 @@ const resolveReferral = (key: string, endpoint: string, payload: Record<string, 
       if (!response.ok || !referral || (slug && (referral.agencySlug !== slug || referral.partnerName !== null))) throw new Error('Não foi possível validar este link de indicação. Tente novamente ou peça um novo link ao responsável.');
       memoryReferral = referral;
       try { window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(referral)); } catch { /* request still carries the context */ }
+      notifyReferral();
       return referral;
     } catch (error) {
       if (error instanceof Error && error.name !== 'AbortError') throw error;

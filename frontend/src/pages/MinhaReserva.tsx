@@ -10,10 +10,6 @@ import {
 
 type Reserva = {
   id: string;
-  nome?: string;
-  cpf?: string;
-  email?: string;
-  telefone?: string;
   atividade?: string;
   data?: string;
   horario?: string;
@@ -119,7 +115,6 @@ const obterStatusVisual = (reserva: Reserva): StatusVisual => {
 
 export function MinhaReserva() {
   const [cpf, setCpf] = useState("");
-  const [codigo, setCodigo] = useState(() => new URLSearchParams(window.location.search).get('codigo') ?? '');
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [reservas, setReservas] = useState<Reserva[] | null>(null);
@@ -134,12 +129,6 @@ export function MinhaReserva() {
       setErro("Informe um CPF válido com 11 dígitos.");
       return;
     }
-    const bookingCode = codigo.trim();
-    if (!/^[A-Za-z0-9_-]{20,128}$/.test(bookingCode)) {
-      setErro('Informe o código completo recebido na reserva.');
-      return;
-    }
-
     setCarregando(true);
     setReservas(null);
     setPesquisaRealizada(false);
@@ -147,7 +136,7 @@ export function MinhaReserva() {
     try {
       const response = await fetch(`${API_BASE}/api/public/reservations/lookup`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ cpf: digits, codigo: bookingCode }),
+        body: JSON.stringify({ cpf: digits }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !Array.isArray(result.reservas)) throw new Error(result.error || 'Não foi possível consultar agora.');
@@ -207,7 +196,7 @@ export function MinhaReserva() {
             Consulte sua reserva
           </h1>
           <p className="mt-3 text-gray-600 text-sm md:text-base max-w-md mx-auto">
-            Informe seu CPF e o código da reserva para consultar o status com segurança.
+            Informe o CPF do titular para consultar suas reservas.
           </p>
         </div>
 
@@ -226,15 +215,14 @@ export function MinhaReserva() {
               autoComplete="off"
               placeholder="000.000.000-00"
               value={cpf}
-              onChange={(e) => setCpf(formatCpf(e.target.value))}
+              onChange={(e) => {
+                setCpf(formatCpf(e.target.value));
+                limparPesquisa();
+              }}
+              disabled={carregando}
               maxLength={14}
               className="flex-1 px-4 py-3 rounded-xl border border-slate-200 bg-white text-base focus:outline-none focus:ring-2 focus:ring-[#8B4F23]/30 focus:border-[#8B4F23] transition"
             />
-            <label htmlFor="codigo-consulta" className="mt-2 block text-xs font-bold uppercase tracking-[0.2em] text-slate-500">Código da reserva</label>
-            <input id="codigo-consulta" type="text" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="Cole o código completo da reserva" value={codigo}
-              onChange={(event) => setCodigo(event.target.value)} maxLength={128}
-              className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-base focus:border-[#8B4F23] focus:outline-none focus:ring-2 focus:ring-[#8B4F23]/30" />
-            <p className="text-xs text-slate-500">O código aparece no comprovante e na confirmação enviada após o pagamento.</p>
             <button
               type="submit"
               disabled={carregando}
@@ -258,7 +246,7 @@ export function MinhaReserva() {
               )}
             </button>
           </div>
-          {erro && <p className="mt-3 text-sm text-rose-600">{erro}</p>}
+          {erro && <p role="alert" className="mt-3 text-sm text-rose-600">{erro}</p>}
         </form>
 
         {pesquisaRealizada && reservas && reservas.length === 0 && (
@@ -268,7 +256,7 @@ export function MinhaReserva() {
             </svg>
             <h3 className="text-base font-semibold text-amber-900">Nenhuma reserva encontrada</h3>
             <p className="text-sm text-amber-800 mt-1">
-              Não localizamos reservas com estes dados. Confira o CPF e o código informado, ou{" "}
+              Não localizamos reservas para este CPF. Confira os números informados, ou{" "}
               <Link to="/reservar" className="underline hover:text-amber-900">
                 faça uma nova reserva
               </Link>
@@ -312,14 +300,9 @@ export function MinhaReserva() {
 
                   <div className="p-5 sm:p-6">
                     <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-5">
-                      <div className="min-w-0">
-                        <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">
-                          Código da reserva
-                        </p>
-                        <p className="font-mono text-xs text-slate-700 mt-1 truncate">
-                          {reserva.id}
-                        </p>
-                      </div>
+                      <h2 className="min-w-0 text-base font-semibold text-slate-800 break-words">
+                        {reserva.atividade || "Reserva na Fazenda Vagafogo"}
+                      </h2>
                       <span
                         className={`inline-flex items-center gap-2 self-start rounded-full px-3 py-1.5 text-xs font-semibold border ${visual.badgeClass}`}
                       >
@@ -331,7 +314,6 @@ export function MinhaReserva() {
                     <p className="text-xs text-slate-600 mb-5 leading-relaxed">{visual.description}</p>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <DetailRow label="Atividade" value={reserva.atividade} />
                       <DetailRow label="Data" value={formatData(reserva.data)} />
                       <DetailRow label="Horário" value={reserva.horario || "—"} />
                       <DetailRow label="Participantes" value={String(reserva.participantes ?? "—")} />
@@ -349,31 +331,6 @@ export function MinhaReserva() {
                         />
                       )}
                     </div>
-
-                    {(reserva.nome || reserva.email || reserva.telefone) && (
-                      <div className="mt-5 pt-5 border-t border-slate-100">
-                        <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400 mb-3">
-                          Titular
-                        </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                          {reserva.nome && (
-                            <p className="text-slate-700">
-                              <span className="text-slate-500">Nome:</span> {reserva.nome}
-                            </p>
-                          )}
-                          {reserva.email && (
-                            <p className="text-slate-700 truncate">
-                              <span className="text-slate-500">E-mail:</span> {reserva.email}
-                            </p>
-                          )}
-                          {reserva.telefone && (
-                            <p className="text-slate-700">
-                              <span className="text-slate-500">Telefone:</span> {reserva.telefone}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    )}
 
                     {!reservaEstaConfirmada(reserva) && (
                       <div className="mt-5 rounded-xl bg-amber-50 border border-amber-200 p-3 flex items-start gap-3">

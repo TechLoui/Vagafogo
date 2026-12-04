@@ -8,6 +8,7 @@ import { SiteBookingForm } from "./SiteBookingForm";
 import type { BookingProgress, BookingUi, SiteBookingSelection } from "./SiteBookingForm";
 import { normalizarLimiteIdade } from "../utils/idadeParticipante";
 import { prepareAffiliateReferral } from "../features/affiliateReferral";
+import { useReferralBooking } from "../features/useReferralBooking";
 
 const API_BASE = (import.meta.env.VITE_API_BASE || "https://vagafogo-production.up.railway.app").replace(/\/+$/, "");
 const STORAGE_KEY = "vagafogo_jatoba_site_chat_v1";
@@ -424,9 +425,11 @@ function SecureCheckoutModal({ url, viewport, onClose }: { url: string; viewport
 export function SiteChatWidget() {
   const location = useLocation();
   const navigate = useNavigate();
+  const isReferralBooking = useReferralBooking();
   const isBookingPage = /^\/reservar\/?$/i.test(location.pathname);
   const hidden = /^\/(admin|CRM|agente|login|formulario|afiliados|agencia|parceiro)(\/|$)/i.test(location.pathname)
-    || new URLSearchParams(location.search).get("checkout_modal") === "1";
+    || new URLSearchParams(location.search).get("checkout_modal") === "1"
+    || isReferralBooking;
   const [redirectedPhone] = useState(() => {
     const params = new URLSearchParams(location.search);
     if (!["whatsapp", "retomada"].includes(params.get("origem") || "")) return "";
@@ -492,6 +495,14 @@ export function SiteChatWidget() {
   const manualCursorRef = useRef(0);
   const generationRef = useRef(0);
 
+  useEffect(() => {
+    if (isReferralBooking) {
+      setOpen(false);
+      setCheckoutUrl("");
+      setPhotoPreview(null);
+    }
+  }, [isReferralBooking]);
+
   const resetConversation = useCallback(() => {
     generationRef.current += 1;
     localStorage.removeItem(STORAGE_KEY);
@@ -534,14 +545,14 @@ export function SiteChatWidget() {
   }, []);
 
   useEffect(() => {
-    const openChat = () => setOpen(true);
+    const openChat = () => { if (!isReferralBooking) setOpen(true); };
     window.addEventListener("vagafogo:open-chat", openChat);
     return () => window.removeEventListener("vagafogo:open-chat", openChat);
-  }, []);
+  }, [isReferralBooking]);
 
   useEffect(() => {
-    if (new URLSearchParams(location.search).get("atendimento") === "1") setOpen(true);
-  }, [location.search]);
+    if (!isReferralBooking && new URLSearchParams(location.search).get("atendimento") === "1") setOpen(true);
+  }, [location.search, isReferralBooking]);
 
   useEffect(() => {
     if (!redirectedPhone || resumeSessionId) return;
