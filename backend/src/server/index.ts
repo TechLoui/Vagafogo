@@ -14,7 +14,7 @@ import affiliatesRouter, { exigirGestaoLogoAgencia } from "./affiliates";
 import { initializeBackendFirebaseAuth } from "../services/firebase";
 import {
   consultarOcupacaoPublica, consultarReservasPublicasTitular, cpfConsultaValido,
-  codigoConsultaValido, publicBookingDateValid,
+  normalizarCpfConsulta, publicBookingDateValid,
 } from "../services/publicBookingData";
 import { obterContextoAfiliadoSessao, vincularContextoAfiliadoSessao } from "../services/affiliatesReferral";
 import {
@@ -304,10 +304,9 @@ app.get('/api/public/occupancy', async (req, res) => {
 
 app.post('/api/public/reservations/lookup', async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const cpf = String(req.body?.cpf ?? '').replace(/\D/g, '');
-  const codigo = String(req.body?.codigo ?? '').trim();
-  if (!cpfConsultaValido(cpf) || !codigoConsultaValido(codigo)) {
-    res.status(400).json({ error: 'Confira o CPF e o código da reserva.' });
+  const cpf = normalizarCpfConsulta(req.body?.cpf);
+  if (!cpfConsultaValido(cpf)) {
+    res.status(400).json({ error: 'Informe um CPF válido do titular da reserva.' });
     return;
   }
   if (!consumeSiteChatRateLimit(`public-reservation-lookup:${req.ip}`, 10 * 60 * 1000, 12)) {
@@ -315,7 +314,7 @@ app.post('/api/public/reservations/lookup', async (req, res) => {
     return;
   }
   try {
-    res.json({ reservas: await consultarReservasPublicasTitular(cpf, codigo) });
+    res.json({ reservas: await consultarReservasPublicasTitular(cpf) });
   } catch {
     res.status(503).json({ error: 'Não foi possível consultar a reserva agora.' });
   }

@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
 import { reservaContaParaOcupacao } from "./reservaStatus";
 
@@ -75,25 +76,50 @@ export const cpfConsultaValido = (value: string) => {
   });
 };
 
+export const PUBLIC_RESERVATION_LOOKUP_LIMIT = 20;
+export const normalizarCpfConsulta = (value: unknown) => typeof value === "string" && value.length <= 30 && /^[\d.\-\s]+$/.test(value)
+  ? value.replace(/\D/g, "") : "";
+const isoDate = (value: unknown): string | undefined => {
+  try {
+    const date = value && typeof value === "object" && "toDate" in value && typeof value.toDate === "function" ? value.toDate()
+      : value instanceof Date ? value : typeof value === "string" ? new Date(value) : null;
+    return date instanceof Date && Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
+  } catch { return undefined; }
+};
+const storedCpf = (reservation: RecordData) => normalizarCpfConsulta(reservation.cpf) || normalizarCpfConsulta(reservation.CPF);
+const publicReservationId = (id: string) => `consulta_${createHash("sha256").update("public-reservation-display:v1\0").update(id).digest("hex").slice(0, 24)}`;
+
 export const reservaPublicaDoTitular = (id: string, reservation: RecordData, cpf: string) => {
-  if (!cpfConsultaValido(cpf) || String(reservation.cpf ?? "").replace(/\D/g, "") !== cpf) return null;
-  const date = reservation.dataPagamento;
-  const paidAt = date && typeof date.toDate === "function" ? date.toDate().toISOString()
-    : date instanceof Date ? date.toISOString() : typeof date === "string" ? date : undefined;
+  if (!cpfConsultaValido(cpf) || storedCpf(reservation) !== cpf) return null;
+  const paidAt = isoDate(reservation.dataPagamento);
   return {
-    id, atividade: String(reservation.atividade ?? "").slice(0, 300), data: String(reservation.data ?? "").slice(0, 30),
-    horario: String(reservation.horario ?? "").slice(0, 30), participantes: number(reservation.participantes),
-    valor: Number.isFinite(Number(reservation.valor)) ? Number(reservation.valor) : 0,
-    status: String(reservation.status ?? "").slice(0, 40), confirmada: reservation.confirmada === true,
+    id: publicReservationId(id), atividade: String(reservation.atividade ?? reservation.Atividade ?? "").slice(0, 300), data: String(reservation.data ?? reservation.Data ?? "").slice(0, 30),
+    horario: String(reservation.horario ?? reservation.Horario ?? "").slice(0, 30), participantes: number(reservation.participantes ?? reservation.Participantes),
+    valor: Number.isFinite(Number(reservation.valor ?? reservation.Valor)) ? Math.max(0, Number(reservation.valor ?? reservation.Valor)) : 0,
+    status: String(reservation.status ?? reservation.Status ?? "").slice(0, 40), confirmada: reservation.confirmada === true,
     ...(paidAt ? { dataPagamento: paidAt } : {}),
   };
 };
 
-export const consultarReservasPublicasTitular = async (cpf: string, codigo: string, db = obterFirestoreAdmin()) => {
-  if (!cpfConsultaValido(cpf) || !codigoConsultaValido(codigo)) return [];
+export const consultarReservasPublicasTitular = async (cpfValue: unknown, db = obterFirestoreAdmin()) => {
+  const cpf = normalizarCpfConsulta(cpfValue);
+  if (!cpfConsultaValido(cpf)) return [];
   if (!db) throw new Error("FIREBASE_ADMIN_UNAVAILABLE");
-  const snapshot = await db.collection("reservas").doc(codigo).get();
-  if (!snapshot.exists) return [];
-  const reservation = reservaPublicaDoTitular(snapshot.id, snapshot.data() ?? {}, cpf);
-  return reservation ? [reservation] : [];
+  const formatted = `${cpf.slice(0, 3)}.${cpf.slice(3, 6)}.${cpf.slice(6, 9)}-${cpf.slice(9)}`;
+  // Equality queries remain scoped to this CPF, including the two historical field/format variants.
+  // Sort before limiting: limiting by document ID would hide recent visits for returning customers.
+  const snapshots = await Promise.all(["cpf", "CPF"].flatMap((field) => [cpf, formatted]
+    .map((value) => db.collection("reservas").where(field, "==", value).get())));
+  const unique = new Map<string, RecordData>();
+  for (const snapshot of snapshots) for (const document of snapshot.docs) {
+    const raw = document.data();
+    if (storedCpf(raw) === cpf) unique.set(document.id, raw);
+  }
+  const recent = (raw: RecordData) => isoDate(raw.criadoEm ?? raw.CriadoEm ?? raw.createdAt ?? raw.dataCriacao)
+    ?? isoDate(raw.data ?? raw.Data) ?? "";
+  return [...unique].sort(([leftId, left], [rightId, right]) => recent(right).localeCompare(recent(left)) || leftId.localeCompare(rightId))
+    .slice(0, PUBLIC_RESERVATION_LOOKUP_LIMIT).flatMap(([id, raw]) => {
+      const reservation = reservaPublicaDoTitular(id, raw, cpf);
+      return reservation ? [reservation] : [];
+    });
 };
