@@ -18,6 +18,8 @@ type ReservaRetentionSnapshot = {
   confirmada?: unknown;
   criadoEm?: unknown;
   expiraEmLimpeza?: unknown;
+  asaasPaymentId?: unknown;
+  pagamentoId?: unknown;
 };
 
 type ReservaConsistenciaSnapshot = ReservaRetentionSnapshot & {
@@ -220,7 +222,11 @@ const batchDeleteDocs = async (refs: Array<{ delete: () => Promise<unknown> }>) 
 export const reservaDeveExpirarAutomaticamente = (
   reserva?: ReservaRetentionSnapshot
 ) => {
-  if (reservaEstaConfirmada(reserva)) {
+  // A local pending/cancelled status is not proof that the provider was unpaid.
+  // Linked charges must be reconciled before a dedicated routine may remove them.
+  const temCobrancaVinculada = [reserva?.asaasPaymentId, reserva?.pagamentoId]
+    .some((value) => typeof value === "string" && value.trim().length > 0);
+  if (reservaEstaConfirmada(reserva) || temCobrancaVinculada) {
     return false;
   }
 
@@ -300,10 +306,9 @@ export async function limparReservasNaoPagasExpiradas(origem = "cron") {
       )
     );
 
-    const docsExpirados = snapshotExpiracao.docs.map((docSnap) => ({
-      id: docSnap.id,
-      ref: docSnap.ref,
-    }));
+    const docsExpirados = snapshotExpiracao.docs
+      .filter((docSnap) => reservaDeveExpirarAutomaticamente(docSnap.data() as ReservaRetentionSnapshot))
+      .map((docSnap) => ({ id: docSnap.id, ref: docSnap.ref }));
 
     for (const id of await removerReservas(docsExpirados)) {
       removidas.add(id);

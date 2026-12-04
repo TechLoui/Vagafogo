@@ -15,6 +15,7 @@ import { normalizarStatusReserva } from "../services/reservaStatus";
 import { revalidateAffiliateWebhook } from "../services/affiliatesReferral";
 import { obterFirestoreAdmin } from "../services/firebaseAdmin";
 import { timingSafeEqual } from "crypto";
+import { FieldValue as AdminFieldValue } from "firebase-admin/firestore";
 
 type WebhookPayment = {
   id?: string;
@@ -364,7 +365,7 @@ async function processQueue() {
 }
 
 async function processTask(task: { payload: WebhookPayload; attempt: number }) {
-  while (task.attempt <= MAX_RETRIES) {
+  while (true) {
     try {
       await processarWebhookPagamento(task.payload);
       return;
@@ -493,7 +494,9 @@ export async function processarWebhookPagamento(payload: WebhookPayload) {
         || String(data.asaasPaymentId ?? data.pagamentoId ?? '') !== payment?.id)) {
         throw new Error('AGENT_PIX_PAYMENT_REVALIDATION_FAILED');
       }
-      tx.update(adminRef, { ...paidPatch, dataPagamento: data.dataPagamento ?? paidPatch.dataPagamento });
+      // Retention returns a Web SDK sentinel for updateDoc callers. Admin
+      // transactions require their own FieldValue and Timestamp instances.
+      tx.update(adminRef, { ...paidPatch, expiraEmLimpeza: AdminFieldValue.delete(), dataPagamento: data.dataPagamento ?? new Date() });
       return data;
     });
   } else {
