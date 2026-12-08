@@ -10,6 +10,7 @@ import webhookRouter, {
   processarWebhookPagamento,
 } from "./webhook";
 import apiRouter from "./api";
+import { fiscalRouter } from "./fiscal";
 import affiliatesRouter, { exigirGestaoLogoAgencia } from "./affiliates";
 import { initializeBackendFirebaseAuth } from "../services/firebase";
 import {
@@ -1705,6 +1706,7 @@ app.post("/crm/jornadas/evento", express.text({ type: "text/plain", limit: "20kb
 });
 app.use('/webhook', webhookRouter);
 app.use('/api', apiRouter);
+app.use('/crm/fiscal', fiscalRouter);
 
 // Endpoint para testar atualização de status (apenas para debug)
 app.post('/test-update-status/:reservaId', exigirAdminCrm, async (req, res) => {
