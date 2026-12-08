@@ -4,6 +4,10 @@ A aba administrativa `?aba=fiscal` consulta NFS-e no Notas Dev e oferece filtros
 
 O painel tem Visão geral, Histórico e documentos e Configuração fiscal, com consulta de validade do A1 e checklist do emissor. Uma consulta de saldo bem-sucedida confirma a conexão; a presença de variáveis, isoladamente, não é apresentada como conexão verificada.
 
+Refinamento visual: quatro áreas, incluindo Rotina e ajuda; temas claro/escuro integrados às variáveis do Admin; navegação móvel em duas colunas; visão geral com progresso e atalhos de pendências; busca por número/tomador na página atual e exportação CSV das notas exibidas. A exportação protege células que poderiam ser interpretadas como fórmulas. Paginação, filtros de situação e competência, acesso a PDF/XML, rejeições, certificado, recarga, cadastro de produtos e suporte permanecem disponíveis. Notas de produtos, emissão, cancelamento e correção são operados no Notas Dev e identificados como tal na interface.
+
+A prévia foi inspecionada com dados fictícios nos temas claro e escuro, em desktop e larguras de 390 e 320 px. Não houve transbordamento horizontal da página. O teste React cobre navegação, busca, limpeza de filtros, CSV e conteúdo de ajuda, sem fazer emissões.
+
 Em 08/12/2026, a chave restrita à empresa foi instalada nas variáveis privadas de produção do Railway e validada com a API de saldo (produção, zero créditos). O PFX fornecido abriu localmente com a senha informada, contém chave privada e tem validade de 08/12/2026 a 08/12/2027. Isso não equivale a cadastro no emissor: o envio pelo navegador ficou bloqueado pela permissão da extensão para arquivos locais. O código fiscal permanece aguardando a contabilidade.
 
 Atualização após documentos da contabilidade: o usuário anexou o arquivo ao formulário e o Notas Dev confirmou o A1 validado e cadastrado. Foram salvos item LC 116 `09.02`, inscrição municipal `2256` e endereço do cartão CNPJ. Regime exibido pelo emissor: ME/EPP no Simples; motor NFS-e Nacional. Certificado ativo até 08/12/2027.

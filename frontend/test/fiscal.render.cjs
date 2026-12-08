@@ -24,6 +24,10 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   const mod = new Module('fiscal-fixture', module); mod.paths = module.paths; mod._compile(built.outputFiles[0].text, 'fiscal-fixture.cjs');
   const { React, create, act, Fiscal } = mod.exports;
   const previous = global.fetch; const previousAct = global.IS_REACT_ACT_ENVIRONMENT;
+  const previousDocument = global.document, previousBlobUrl = URL.createObjectURL;
+  let exportedBlob, exportedFilename;
+  global.document = { createElement: () => ({ click() { exportedFilename = this.download; } }) };
+  URL.createObjectURL = blob => { exportedBlob = blob; return 'blob:fiscal-fixture'; };
   const calls = []; global.IS_REACT_ACT_ENVIRONMENT = true;
   global.fetch = async (url, options) => {
     calls.push(String(url)); assert.equal(options.headers.Authorization, 'Bearer fixture-token'); assert.equal(options.method, undefined);
@@ -38,7 +42,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   };
   let view;
   const text = () => JSON.stringify(view.toJSON());
-  const button = label => view.root.findAllByType('button').find(b => b.children.join('') === label);
+  const button = label => view.root.findAllByType('button').find(b => b.children.some(child => typeof child === 'string' && child.trim() === label));
   try {
     await act(async () => { view = create(React.createElement(Fiscal)); });
     assert.match(text(), /Conexão verificada/); assert.match(text(), /Aguardando envio/); assert.match(text(), /Cliente de teste/);
@@ -46,8 +50,20 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.match(text(), /Cadastro e orientação/); assert.doesNotMatch(text(), /Cliente de teste/);
     await act(async () => button('Histórico e documentos').props.onClick());
     assert.match(text(), /Cliente de teste/);
+    await act(async () => view.root.findAllByType('input').find(i => i.props.type === 'search').props.onChange({ target: { value: 'inexistente' } }));
+    assert.doesNotMatch(text(), /Cliente de teste/);
+    assert.match(text(), /Nenhuma nota nesta consulta/);
+    await act(async () => button('Limpar filtros').props.onClick());
+    assert.match(text(), /Cliente de teste/);
+    await act(async () => button('Exportar página CSV').props.onClick());
+    assert.equal(exportedFilename, 'notas-vagafogo-pagina-1.csv');
+    assert.match(await exportedBlob.text(), /Cliente de teste/);
+    assert.match(await exportedBlob.text(), /125.50/);
     await act(async () => view.root.findByType('select').props.onChange({ target: { value: 'rejeitada' } }));
     assert.ok(calls.some(url => url.includes('status=rejeitada')));
+    await act(async () => button('Rotina e ajuda').props.onClick());
+    assert.match(text(), /Da venda ao documento fiscal/);
+    assert.equal(view.root.findAllByType('details').length, 6);
     assert.ok(calls.every(url => !url.includes('/avulsa') && !url.includes('cancelar')));
-  } finally { if (view) await act(async () => view.unmount()); global.fetch = previous; global.IS_REACT_ACT_ENVIRONMENT = previousAct; }
+  } finally { if (view) await act(async () => view.unmount()); global.fetch = previous; global.IS_REACT_ACT_ENVIRONMENT = previousAct; global.document = previousDocument; URL.createObjectURL = previousBlobUrl; }
 });
