@@ -1,3 +1,4 @@
+import { removerDadosCartao } from "../services/sensitiveData";
 import express, { Router } from "express";
 import cors from "cors";
 import {
@@ -46,7 +47,7 @@ router.get("/reservas", exigirAdminCrm, async (_req, res) => {
     const snapshot = await getDocs(reservasQuery);
     const reservas = snapshot.docs.map((registro) => ({
       id: registro.id,
-      ...registro.data(),
+      ...(removerDadosCartao(registro.data()) as Record<string, unknown>),
     }));
     res.json(reservas);
   } catch (error: any) {
@@ -69,7 +70,7 @@ router.get("/pacotes", async (_req, res) => {
 
 router.post("/reservas", exigirAdminCrm, async (req, res) => {
   try {
-    const body = (req.body ?? {}) as Record<string, any>;
+    const body = removerDadosCartao(req.body ?? {}) as Record<string, any>;
     const status = typeof body.status === "string" ? body.status : "pre_reserva";
     const confirmada = reservaEstaConfirmada({
       status,
@@ -135,7 +136,7 @@ router.put("/reservas/:id", exigirAdminCrm, async (req, res) => {
         ? req.body.confirmada
         : atual.confirmada;
     const payload = {
-      ...req.body,
+      ...(removerDadosCartao(req.body ?? {}) as Record<string, unknown>),
       ...obterCamposRetencaoReservaNaAtualizacao({
         status,
         confirmada,

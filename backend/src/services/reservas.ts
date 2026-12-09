@@ -1,5 +1,6 @@
 import { db } from "./firebase";
 import { doc, getDoc, setDoc } from "firebase/firestore";
+import { removerDadosCartao } from "./sensitiveData";
 import { v4 as uuidv4 } from "uuid";
 import { PerguntaPersonalizadaResposta } from "../types/perguntasPersonalizadas";
 import { reservaEstaConfirmada } from "./reservaStatus";
@@ -234,7 +235,7 @@ export async function criarReserva(payload: CriarReservaPayload): Promise<string
   }
   const camposRetencao = obterCamposRetencaoReservaNaCriacao({ status });
 
-  await setDoc(reservaRef, {
+  await setDoc(reservaRef, removerDadosCartao({
     nome,
     cpf,
     email,
@@ -279,7 +280,7 @@ export async function criarReserva(payload: CriarReservaPayload): Promise<string
     confirmouCarteirinhaBariatrica: confirmouCarteirinhaBariatrica === true,
     perguntasPersonalizadas: perguntasPersonalizadas ?? [],
     ...camposRetencao,
-  });
+  }) as Record<string, unknown>);
 
   return reservaId;
 }

@@ -7,3 +7,11 @@ frontend/.playwright-cli/
 frontend/output/
 output/
 
+.dados/
+**/cartoes.json
+**/cartoes.xlsx
+*.pfx
+*.p12
+*.pem
+*.key
+

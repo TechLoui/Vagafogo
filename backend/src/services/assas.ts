@@ -1,3 +1,4 @@
+import { urlPagamentoAsaas } from "./sensitiveData";
 import type { Request, Response } from "express";
 import {
   criarReserva,
@@ -62,10 +63,7 @@ const removerReservaProvisoria = async (reservaId: string, motivo: string) => {
     console.log(`[pagamento] Reserva provisoria ${reservaId} removida (${motivo}).`);
     return true;
   } catch (error) {
-    console.error(
-      `[pagamento] Falha ao remover reserva provisoria ${reservaId}:`,
-      error,
-    );
+    console.error(`[pagamento] Falha ao remover reserva provisoria ${reservaId}:`);
     await updateDoc(doc(db, "reservas", reservaId), {
       status: "recusado",
       confirmada: false,
@@ -144,9 +142,7 @@ const getSplitConfig = (): SplitConfig | null => {
   const uuidRegex =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (!uuidRegex.test(walletId)) {
-    console.warn("[asaas] ASAAS_SPLIT_WALLET_ID inválido (esperado UUID).", {
-      walletId: maskId(walletId),
-    });
+    console.warn("[asaas] ASAAS_SPLIT_WALLET_ID inválido (esperado UUID).");
     return null;
   }
 
@@ -220,10 +216,7 @@ const buscarCobrancaAsaasPorReferencia = async (externalReference: string) => {
 
     const payments = Array.isArray(body?.data) ? body.data : [];
     if (payments.length > 1) {
-      console.error("[asaas] Mais de uma cobranca para a mesma referencia externa.", {
-        externalReference,
-        paymentIds: payments.map((payment: any) => payment?.id).filter(Boolean),
-      });
+      console.error("[asaas] Mais de uma cobranca para a mesma referencia externa.");
     }
     return payments[0] ?? null;
   } finally {
@@ -482,15 +475,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
     });
   }
 
-  console.log("INFO Dados recebidos:", {
-    nome: limparTexto(nome),
-    email: limparTexto(email),
-    atividade: limparTexto(atividade),
-    data,
-    horario: horarioFormatado,
-    participantes: participantesConsiderados,
-    billingType,
-  });
+  console.log("INFO Dados recebidos:");
 
   // Debug detalhado dos campos
   const camposFaltando = [];
@@ -506,7 +491,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
   if (!billingType) camposFaltando.push('billingType');
 
   if (camposFaltando.length > 0) {
-    console.log("❌ Campos faltando:", camposFaltando);
+    console.log("❌ Campos faltando:");
     res.status(400).json({
       status: "erro",
       error: `Dados incompletos. Campos faltando: ${camposFaltando.join(', ')}`,
@@ -698,7 +683,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
       return;
     }
   } catch (error) {
-    console.error("[pagamento] Falha ao consultar tentativa anterior:", error);
+    console.error("[pagamento] Falha ao consultar tentativa anterior:");
     res.status(503).json({
       status: "erro",
       code: "PAYMENT_IDEMPOTENCY_UNAVAILABLE",
@@ -957,9 +942,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
         }
       }
     } else {
-      console.warn(
-        "[limite] Pacotes nao informados para validar limite por horario."
-      );
+      console.warn("[limite] Pacotes nao informados para validar limite por horario.");
     }
 
     // ✅ Criar reserva no Firebase
@@ -968,7 +951,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
     try {
       claim = await iniciarTentativaPagamento(idempotencyKey, req.body, !idadesIncompletas);
     } catch (error) {
-      console.error("[pagamento] Protecao de idempotencia indisponivel:", error);
+      console.error("[pagamento] Protecao de idempotencia indisponivel:");
       res.status(503).json({
         status: "erro",
         code: "PAYMENT_IDEMPOTENCY_UNAVAILABLE",
@@ -1077,7 +1060,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
       commercialAttribution,
     });
     provisionalReservationId = reservaId;
-    console.log("✅ Reserva criada com ID:", reservaId);
+    console.log("✅ Reserva criada com ID:");
 
     const dataHoje = new Date().toISOString().split("T")[0];
     const splitConfig = getSplitConfig();
@@ -1085,10 +1068,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
 
     if (cobrancaData) {
       paymentCreationStarted = true;
-      console.warn("[asaas] Reutilizando cobranca ja existente.", {
-        paymentId: cobrancaData.id,
-        externalReference: reservaId,
-      });
+      console.warn("[asaas] Reutilizando cobranca ja existente.");
     } else {
       // Verificar se o cliente ja existe no Asaas (pelo CPF).
       const customerSearch = await fetch(
@@ -1111,7 +1091,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
       let customerId: string | null = null;
       if (customerSearchData?.data?.length > 0) {
         customerId = customerSearchData.data[0].id;
-        console.log("Cliente encontrado:", customerId);
+        console.log("Cliente encontrado:");
       } else {
         const customerPayload = {
           name: nome,
@@ -1148,7 +1128,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
         }
 
         customerId = customerData.id;
-        console.log("Cliente criado:", customerId);
+        console.log("Cliente criado:");
       }
 
       const paymentPayload: Record<string, unknown> = {
@@ -1174,20 +1154,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
         paymentPayload.remoteIp = obterIpPagador(req);
       }
 
-      console.log("INFO Criando pagamento no Asaas:", {
-        billingType,
-        customer: customerId,
-        value: valor,
-        dueDate: dataHoje,
-        externalReference: reservaId,
-        hasCreditCard: billingType === "CREDIT_CARD",
-        split: splitConfig
-          ? {
-              walletId: maskId(splitConfig.walletId),
-              percentualValue: splitConfig.percentualValue,
-            }
-          : null,
-      });
+      console.log("INFO Criando pagamento no Asaas:");
 
       // Uma instancia que perdeu o lease nao pode chegar ao POST financeiro.
       await renovarTentativaPagamento(paymentAttempt);
@@ -1221,7 +1188,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
             cobrancaData.errors?.[0]?.description ||
             cobrancaData.message ||
             "Erro ao criar cobranca",
-          details: cobrancaData,
+          code: "PAYMENT_PROVIDER_REJECTED",
         };
         await concluirTentativaPagamento(paymentAttempt, {
           httpStatus: 400,
@@ -1244,24 +1211,10 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
 
     const splitRetornado =
       Array.isArray(cobrancaData?.split) && cobrancaData.split.length > 0;
-    console.log("INFO Resposta do Asaas:", {
-      id: cobrancaData.id,
-      status: cobrancaData.status,
-      billingType: cobrancaData.billingType ?? billingType,
-      invoiceUrl: cobrancaData.invoiceUrl,
-      value: cobrancaData.value,
-      splitRetornado,
-    });
+    console.log("INFO Resposta do Asaas:");
 
     if (splitConfig && !splitRetornado) {
-      console.warn("[asaas] Cobrança criada sem split retornado pela API.", {
-        paymentId: cobrancaData?.id,
-        externalReference: reservaId,
-        split: {
-          walletId: maskId(splitConfig.walletId),
-          percentualValue: splitConfig.percentualValue,
-        },
-      });
+      console.warn("[asaas] Cobrança criada sem split retornado pela API.");
     }
 
     if (billingType === "CREDIT_CARD" && !cobrancaData.invoiceUrl) {
@@ -1313,11 +1266,11 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
     // O CRM e os disparadores so recebem a reserva depois que o provedor
     // aceitou a cobranca. Uma tentativa recusada nao e uma reserva valida.
     void registrarResultadoCampanhaReserva(atribuicao, reservaId, valor, false).catch((error) => {
-      console.error(`[crm][campanha] Falha ao atribuir reserva ${reservaId}:`, error);
+      console.error(`[crm][campanha] Falha ao atribuir reserva ${reservaId}:`);
     });
 
     void registrarConclusaoJornadaReserva(atribuicao?.sessionId, reservaId, commercialAttribution).catch((error) => {
-      console.error(`[crm][jornada] Falha ao concluir jornada ${reservaId}:`, error);
+      console.error(`[crm][jornada] Falha ao concluir jornada ${reservaId}:`);
     });
 
     void enfileirarAvisoNovaReservaEquipe(reservaId, {
@@ -1332,7 +1285,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
       formaPagamento: billingType,
       status: pagamentoConfirmado ? "pago" : "aguardando",
     }).catch((error) => {
-      console.error(`[whatsapp][aviso-reserva] Falha ao enfileirar ${reservaId}:`, error);
+      console.error(`[whatsapp][aviso-reserva] Falha ao enfileirar ${reservaId}:`);
     });
 
     if (pagamentoConfirmado) {
@@ -1340,7 +1293,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
         await recordAffiliatePaymentEvidence(reservaId, cobrancaData);
       }
       void registrarResultadoCampanhaReserva(atribuicao, reservaId, valor, true).catch((error) => {
-        console.error(`[crm][campanha] Falha ao atribuir pagamento ${reservaId}:`, error);
+        console.error(`[crm][campanha] Falha ao atribuir pagamento ${reservaId}:`);
       });
       try {
         const reservaRef = doc(db, "reservas", reservaId);
@@ -1369,14 +1322,14 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
             cobrancaData.id,
             [telefone],
           ).catch((error) => {
-            console.error(`[crm][agente] Falha ao concluir lead ${reservaId}:`, error);
+            console.error(`[crm][agente] Falha ao concluir lead ${reservaId}:`);
           });
         } else {
           await enfileirarConfirmacaoReservaWhatsapp(reservaId).catch((error) => {
-            console.error(`[whatsapp][confirmacao] Falha ao enfileirar ${reservaId}:`, error);
+            console.error(`[whatsapp][confirmacao] Falha ao enfileirar ${reservaId}:`);
           });
           void processarConfirmacaoReservaWhatsapp(reservaId).catch((error) => {
-            console.error(`[whatsapp][confirmacao] Falha no envio imediato ${reservaId}:`, error);
+            console.error(`[whatsapp][confirmacao] Falha no envio imediato ${reservaId}:`);
           });
         }
 
@@ -1393,12 +1346,10 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
         }, reservaRef);
 
         if (!resultadoEmail.enviado) {
-          console.warn(
-            `Email imediato nao enviado para ${reservaId}: ${resultadoEmail.motivo}`,
-          );
+          console.warn(`Email imediato nao enviado para ${reservaId}: ${resultadoEmail.motivo}`);
         }
       } catch (error) {
-        console.error("Erro ao enviar email imediato:", error);
+        console.error("Erro ao enviar email imediato:");
       }
     }
 
@@ -1409,17 +1360,11 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
       cobranca: {
         id: cobrancaData.id,
         status: cobrancaData.status,
-        invoiceUrl: cobrancaData.invoiceUrl || null,
+        invoiceUrl: urlPagamentoAsaas(cobrancaData.invoiceUrl),
       },
     };
 
-    console.log("💳 Dados da cobrança criada:", {
-      id: cobrancaData.id,
-      status: cobrancaData.status,
-      billingType: cobrancaData.billingType,
-      invoiceUrl: cobrancaData.invoiceUrl,
-      value: cobrancaData.value
-    });
+    console.log("💳 Dados da cobrança criada:");
 
     // Adicionar dados do PIX: buscar QR code via endpoint dedicado
     if (billingType === "PIX" && cobrancaData.id) {
@@ -1436,21 +1381,17 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
         );
         if (pixQrCodeResponse.ok) {
           const pixData = await pixQrCodeResponse.json();
-          console.log("INFO PIX QR Code obtido:", {
-            hasPayload: Boolean(pixData?.payload),
-            hasImage: Boolean(pixData?.encodedImage),
-            expirationDate: pixData?.expirationDate,
-          });
+          console.log("INFO PIX QR Code obtido:");
           resposta.cobranca.pixKey = pixData.payload || null;
           resposta.cobranca.qrCodeImage = pixData.encodedImage
             ? `data:image/png;base64,${pixData.encodedImage}`
             : null;
           resposta.cobranca.expirationDate = pixData.expirationDate || null;
         } else {
-          console.warn("⚠️ Não foi possível obter o QR Code PIX:", pixQrCodeResponse.status);
+          console.warn("⚠️ Não foi possível obter o QR Code PIX:");
         }
       } catch (pixError) {
-        console.error("⚠️ Erro ao buscar QR Code PIX:", pixError);
+        console.error("⚠️ Erro ao buscar QR Code PIX:");
       }
     }
 
@@ -1459,10 +1400,10 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
       { httpStatus: 200, body: resposta },
       cobrancaData.id
     );
-    console.log("✅ Resposta enviada:", resposta);
+    console.log("✅ Resposta enviada:");
     res.status(200).json(resposta);
   } catch (error) {
-    console.error("🔥 Erro inesperado ao criar cobrança:", error);
+    console.error("🔥 Erro inesperado ao criar cobrança:");
     if (provisionalReservationId) {
       if (!paymentCreationStarted) {
         await removerReservaProvisoria(
@@ -1490,7 +1431,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
           paymentCreationStarted ? 5 * 60_000 : 0
         );
       } catch (releaseError) {
-        console.error("[pagamento] Falha ao liberar tentativa:", releaseError);
+        console.error("[pagamento] Falha ao liberar tentativa:");
       }
     }
     if (error instanceof AffiliateError) {

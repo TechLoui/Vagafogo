@@ -292,6 +292,12 @@ test("cartão exige idades, gera token oficial e finaliza reserva sem perder par
   assert.equal(response.statusCode, 200);
   const saved = memory.value("reservas/" + response.body.reservaId);
   assert.equal(saved.status, "pago");
+  assert.equal(memory.providerPosts[0].creditCard.number, "4111111111111111");
+  assert.equal(memory.providerPosts[0].creditCard.ccv, "123");
+  const { removerDadosCartao } = require('../dist/services/sensitiveData');
+  assert.deepEqual(removerDadosCartao(saved), saved);
+  assert.ok(!JSON.stringify([...memory.rows.values()]).includes("4111111111111111"));
+  assert.ok(!JSON.stringify(response.body).includes("4111111111111111"));
   assert.equal(saved.confirmada, true);
   assert.deepEqual(saved.gruposParticipacao[0].idadesPorTipo, AGES);
   assert.equal(saved.whatsappAgenteConfirmacaoPagamentoPendente, true);

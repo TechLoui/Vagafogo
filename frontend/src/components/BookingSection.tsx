@@ -1008,7 +1008,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
           id: doc.id,
           ...doc.data()
         }));
-        
+
         // Buscar combos do Firestore
         const combosSnapshot = await getDocs(collection(db, 'combos'));
         const combosData = combosSnapshot.docs
@@ -1034,7 +1034,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
             } as Combo;
           })
           .filter((combo) => combo.ativo && combo.pacoteIds.length > 0);
-        
+
         const arr: Pacote[] = pacotesData.map((d: any) => ({
           id: d.id,
           nome: d.nome,
@@ -1061,18 +1061,15 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
           iconeUrl: typeof d.iconeUrl === "string" ? d.iconeUrl : "",
           imagemUrl: typeof d.imagemUrl === "string" ? d.imagemUrl : "",
       }));
-        
+
         setTiposClientes(tiposData);
         setPacotes(arr);
         setCombos(combosData);
-        
+
         // Debug: verificar datas bloqueadas
-        console.log('📅 Pacotes carregados:', arr.map(p => ({
-          nome: p.nome,
-          datasBloqueadas: p.datasBloqueadas
-        })));
+
       } catch (err) {
-        console.error('Erro ao buscar dados:', err);
+
         setPacotes([]);
         setCombos([]);
         setTiposClientes([]);
@@ -1278,7 +1275,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
         setDiasBloqueados(datas);
       },
       (error) => {
-        console.error("Erro ao acompanhar dias bloqueados:", error);
+
       }
     );
     return () => unsubscribe();
@@ -1727,7 +1724,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
         );
         setDiaSelecionadoFechado(Boolean(dados?.fechado) || diasBloqueados.has(dataStr));
       } catch (error) {
-        console.error("Erro ao carregar disponibilidade:", error);
+
         if (ativo) {
           setDisponibilidadeHorarios({});
           setDisponibilidadeVagasExtras({});
@@ -2213,21 +2210,21 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
 
   const getPetMessage = () => {
     if (selectedPacotes.length === 0) return null;
-    
+
     const pacotesComPet = selectedPacotes.filter(p => p.aceitaPet);
     const pacotesSemPet = selectedPacotes.filter(p => !p.aceitaPet);
-    
+
     if (pacotesSemPet.length > 0 && pacotesComPet.length > 0) {
       const nomesSemPet = pacotesSemPet.map(p => p.nome).join(", ");
       const nomesComPet = pacotesComPet.map(p => p.nome).join(", ");
       return `A atividade ${nomesSemPet} não permite Pets, A ${nomesComPet} sim.`;
     }
-    
+
     if (pacotesSemPet.length > 0 && pacotesComPet.length === 0) {
       const nomes = pacotesSemPet.map(p => p.nome).join(", ");
       return `Não é permitido pets na atividade: ${nomes}`;
     }
-    
+
     return null;
   };
 
@@ -3045,13 +3042,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
         payload.perguntasPersonalizadas = respostas;
       }
 
-      console.log('📤 Enviando payload:', {
-        nome,
-        email,
-        valor: total,
-        data: dataStr,
-        billingType: formaPagamento,
-      });
+
       const idempotencyKey =
         initialAgentCheckout?.paymentIdempotencyKey
         ?? paymentIdempotencyKeyRef.current
@@ -3075,13 +3066,13 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
         body: JSON.stringify(payload),
       });
 
-      console.log('📥 Status da resposta:', rawResponse.status);
+
 
       const resposta = await rawResponse.json().catch(() => ({}));
-      console.log('📥 Resposta completa:', resposta);
+
 
       if (!rawResponse.ok) {
-        console.error('❌ Erro na resposta:', resposta);
+
         const tentativaAindaEmAndamento =
           resposta?.code === "PAYMENT_IN_PROGRESS";
         const conflitoDeTentativa =
@@ -3125,9 +3116,9 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
 
       if (resposta?.status === 'ok') {
         if (typeof resposta.reservaId === 'string') setCodigoReservaConsulta(resposta.reservaId);
-        console.log('✅ Resposta OK recebida:', resposta);
-        console.log('🔗 Invoice URL:', resposta.cobranca?.invoiceUrl);
-        console.log('🔑 PIX Key:', resposta.cobranca?.pixKey);
+
+
+
 
         if (formaPagamento === "PIX") {
           setCheckoutUrl(resposta.cobranca?.invoiceUrl || null);
@@ -3177,7 +3168,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
           alert("⚠️ IMPORTANTE: Como você selecionou opção bariátrica, será necessário apresentar a carteirinha na recepção no dia da visita.");
         }
       } else {
-        console.error('❌ Status não é OK:', resposta?.status);
+
         const mensagemErro = extrairMensagemErroPagamento(
           resposta,
           "Erro ao criar a cobranca. Verifique os dados ou tente novamente."
@@ -3203,7 +3194,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
       }
 
     } catch (error) {
-      console.error("Erro ao processar reserva:", error);
+
       registrarEventoJornadaReserva({
         ...(journeyLatestPayloadRef.current ?? {}),
         evento: "erro_pagamento",
@@ -4708,7 +4699,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
                   </div>
                 </label>
               </div>
-              
+
             {temPet === true && getPetMessage() && (
               <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-lg">
                 <p className="text-sm text-red-700">
