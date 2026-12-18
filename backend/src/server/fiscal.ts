@@ -1,19 +1,13 @@
 import { Router } from "express";
 import { exigirAdminCrm } from "../middleware/crmAdminAuth";
+import { consultarNotasDev } from "../services/notasDev";
+import { montarRotasEmissaoFiscal } from "./fiscalEmissao";
 
 export const fiscalRouter = Router();
 fiscalRouter.use((_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
 fiscalRouter.use(exigirAdminCrm);
-
-export async function consultarNotasDev(path: string) {
-  const key = process.env.NOTAS_DEV_API_KEY?.trim();
-  const empresa = process.env.NOTAS_DEV_EMPRESA_ID?.trim();
-  if (!key || !empresa) throw new Error("NOTAS_DEV_NOT_CONFIGURED");
-  return fetch(`https://notas.dev/v1${path}`, {
-    headers: { Authorization: `Bearer ${key}`, "X-Empresa-Id": empresa },
-    signal: AbortSignal.timeout(15000), redirect: "error",
-  });
-}
+export { consultarNotasDev };
+montarRotasEmissaoFiscal(fiscalRouter);
 
 fiscalRouter.get("/status", async (_req, res) => {
   const configurado = Boolean(process.env.NOTAS_DEV_API_KEY?.trim() && process.env.NOTAS_DEV_EMPRESA_ID?.trim());
@@ -25,7 +19,7 @@ fiscalRouter.get("/:recurso", async (req, res) => {
   if (!["notas", "saldo", "prontidao", "certificado"].includes(recurso)) { res.sendStatus(404); return; }
   const query = new URLSearchParams();
   if (recurso === "notas") {
-    const { status, competencia, offset } = req.query;
+    const { status, competencia, offset, ambiente } = req.query;
     if (status !== undefined && (typeof status !== "string" || !["emitida", "rejeitada", "pendente", "cancelada", "erro"].includes(status))) {
       res.status(400).json({ error: "Situação inválida." }); return;
     }
@@ -37,6 +31,7 @@ fiscalRouter.get("/:recurso", async (req, res) => {
     }
     if (status) query.set("status", String(status));
     if (competencia) query.set("competencia", String(competencia));
+    if (ambiente === "producao" || ambiente === "homologacao") query.set("ambiente", ambiente);
     query.set("offset", String(offset || 0)); query.set("limite", "20");
   }
   try {

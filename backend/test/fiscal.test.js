@@ -2,18 +2,80 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const express = require('express');
 const { fiscalRouter, consultarNotasDev } = require('../dist/server/fiscal');
+const { configInicial, documentoValido, montarDocumento, lerPreferencias } = require('../dist/services/fiscalDocument');
+const { lerCatalogoCPlug } = require('../dist/services/fiscalCatalogo');
+const { FieldValue } = require('firebase-admin/firestore');
+const firebaseAdmin = require('../dist/services/firebaseAdmin');
+const { criarPrevia, confirmarPrevia, processarOperacaoFiscal } = require('../dist/services/fiscalWorkflow');
 
 test('rotas fiscais negam acesso sem autenticação, inclusive documentos', async () => {
   const app = express(); app.use('/crm/fiscal', fiscalRouter);
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
   try {
-    for (const path of ['status', 'notas', 'saldo', 'prontidao', 'notas/1/xml']) {
-      const response = await fetch(`http://127.0.0.1:${server.address().port}/crm/fiscal/${path}`);
+    for (const [method, path] of [
+      ...['status', 'notas', 'saldo', 'prontidao', 'notas/1/xml', 'emissao/catalogo', 'emissao/documentos/nfce/1/pdf'].map(path => ['GET', path]),
+      ['POST','emissao/previa'], ['POST','emissao/confirmar'], ['PUT','emissao/configuracao'], ['PUT','emissao/catalogo'], ['POST','emissao/pedidos/manual-123/verificar'],
+    ]) {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/crm/fiscal/${path}`, { method });
       assert.equal(response.status, 401, path);
       assert.equal((await response.json()).code, 'AUTH_REQUIRED');
     }
   } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+const trib = { ncm: '21069090', cfop: '5101', csosn: '102', origem: '0', pis: '99', cofins: '99', cest: '' };
+const cfg = { trilha: { ...configInicial.trilha, aprovada: true }, brunch: { ...trib, aprovada: true } };
+const item = { ...trib, codigo: 'TESTE-1', descricao: 'Produto de teste', quantidade: 3, centavos: 1887 };
+const fonte = { modelo: 'nfce', ambiente: 'producao', pagamento: 'dinheiro', classificacaoConferida: true, itens: [item] };
+test('NFC-e de balcão calcula valores em centavos e omite destinatário anônimo', () => {
+  const nota = montarDocumento(fonte, cfg);
+  assert.equal(nota.centavos, 5661);
+  assert.equal(nota.payload.presenca, 1);
+  assert.equal(nota.payload.destinatario, undefined);
+  assert.equal(nota.payload.itens[0].valor_total, '56.61');
+  assert.deepEqual(nota.payload.pagamentos, [{ forma: 'dinheiro', valor: '56.61' }]);
+  assert.throws(() => montarDocumento({ ...fonte, itens: [{ ...item, centavos: 1000000 }] }, cfg), /endereço completo/);
+  assert.throws(() => montarDocumento({ ...fonte, classificacaoConferida: false }, cfg), /classificação fiscal/);
+});
+test('NF-e exige identificação e endereço; pagamento eletrônico usa só vínculo fiscal', () => {
+  assert.equal(documentoValido('52998224725'), true);
+  assert.equal(documentoValido('52998224720'), false);
+  const nf = { ...fonte, modelo: 'nfe', documento: '52998224725', nome: 'Comprador Teste', pagamento: 'pix',
+    endereco: { logradouro: 'Rua Teste', numero: '25', bairro: 'Centro', municipio: 'Pirenópolis', codigo_municipio: '5217302', uf: 'GO', cep: '72980000' } };
+  assert.throws(() => montarDocumento(nf, cfg), /código de autorização/);
+  assert.throws(() => montarDocumento({ ...nf, vinculo: { cnpj: '11222333000181', autorizacao: '4111111111111111' } }, cfg), /número de cartão/);
+  const doc = montarDocumento({ ...nf, vinculo: { cnpj: '11222333000181', autorizacao: 'PIX-TESTE-12', integrado: true, numeroCartao: 'inaceitavel' } }, cfg);
+  assert.deepEqual(doc.payload.pagamentos[0].cartao, { integracao: 1, cnpj_credenciadora: '11222333000181', autorizacao: 'PIX-TESTE-12' });
+  assert.equal(doc.payload.destinatario.endereco.codigo_municipio, '5217302');
+  assert.throws(() => montarDocumento({ ...nf, endereco: {} }, cfg), /endereço fiscal/);
+  assert.throws(() => montarDocumento({ ...fonte, documento: '11222333000181' }, cfg), /modelo 55/);
+});
+test('trilha usa códigos de serviço e brunch nunca herda os códigos divergentes do CSV', () => {
+  const base = { ...fonte, itens: [{ ...item, perfil: 'brunch', ncm: '19042000', cfop: '5102', quantidade: 1 }] };
+  assert.throws(() => montarDocumento(base, configInicial), /Aprove a configuração fiscal do brunch/);
+  const nota = montarDocumento(base, cfg);
+  assert.equal(nota.payload.itens[0].ncm, '21069090');
+  assert.equal(nota.payload.itens[0].cfop, '5101');
+  const nfse = montarDocumento({ modelo: 'nfse', ambiente: 'homologacao', documento: '52998224725',
+    nome: 'Comprador Teste', centavos: 4000, descricao: 'Visitação' }, configInicial);
+  assert.equal(nfse.payload.ambiente, 'homologacao');
+  assert.deepEqual(nfse.payload.configuracao, { codigo_servico: '09.02.02', codigo_cnae: '7990200', codigo_nbs: '118053200' });
+  assert.throws(() => lerPreferencias({ ...cfg, brunch: { ...cfg.brunch, cofins: '' } }), /PIS\/COFINS/);
+});
+
+test('lê CSV de catálogo com cabeçalhos repetidos, valor com vírgula e descrição cotada', () => {
+  const campos = Array(44).fill('Outro');
+  for (const [i, value] of Object.entries({ 0:'Código',1:'Nome',3:'Valor',4:'Disponível para Venda',15:'Símbolo',16:'Código',
+    20:'Código',30:'Grupo Tributário ICMS',33:'Grupo Tributário PIS',35:'Grupo Tributário COFINS' })) campos[i] = value;
+  const row = Array(44).fill('');
+  for (const [i, value] of Object.entries({ 0:'123',1:'"Geleia ""Especial"", vidro"',3:'"12,90"',4:'Sim',15:'Un',
+    16:'20079910',18:'0',20:'5102',30:'102',33:'99',35:'99' })) row[i] = value;
+  const csv = `\uFEFF${campos.join(',')}\r\n${row.join(',')}\r\n`;
+  const [produto] = lerCatalogoCPlug(csv);
+  assert.equal(produto.descricao, 'Geleia "Especial", vidro'); assert.equal(produto.centavos, 1290);
+  assert.equal(produto.ncm, '20079910'); assert.equal(produto.perfil, 'balcao');
+  assert.throws(() => lerCatalogoCPlug('coluna,errada\n1,2'), /layout/);
 });
 
 test('proxy mantém segredo no servidor, isola empresa e recusa redirecionamento', async () => {
@@ -36,5 +98,70 @@ test('proxy mantém segredo no servidor, isola empresa e recusa redirecionamento
     global.fetch = originalFetch;
     if (oldKey === undefined) delete process.env.NOTAS_DEV_API_KEY; else process.env.NOTAS_DEV_API_KEY = oldKey;
     if (oldEmpresa === undefined) delete process.env.NOTAS_DEV_EMPRESA_ID; else process.env.NOTAS_DEV_EMPRESA_ID = oldEmpresa;
+  }
+});
+
+test('duas confirmações da mesma venda geram um envio, e retorno incerto reusa a chave e o documento', async () => {
+  const state = new Map();
+  const snapshot = id => ({ id: id.split('/').at(-1), data: () => state.get(id), get: key => state.get(id)?.[key] });
+  const write = (id, patch) => {
+    const data = { ...state.get(id) };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v instanceof FieldValue && v.isEqual(FieldValue.delete())) delete data[k]; else data[k] = v;
+    }
+    state.set(id, data);
+  };
+  let lock = Promise.resolve();
+  const fake = {
+    collection: prefix => ({ doc: id => ({
+      id, key: `${prefix}/${id}`, get: async () => snapshot(`${prefix}/${id}`),
+      create: async patch => state.set(`${prefix}/${id}`, patch),
+    }) }),
+    runTransaction: work => {
+      const next = lock.then(() => work({
+        get: async ref => snapshot(ref.key),
+        set: (ref, data) => state.set(ref.key, data),
+        update: (ref, patch) => write(ref.key, patch),
+      }));
+      lock = next.catch(() => undefined);
+      return next;
+    },
+  };
+  const before = { db: firebaseAdmin.obterFirestoreAdmin, fetch: global.fetch, key: process.env.NOTAS_DEV_API_KEY, empresa: process.env.NOTAS_DEV_EMPRESA_ID };
+  const env = (k, v) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; };
+  const sent = [];
+  try {
+    state.set('_fiscal_config/regras', cfg);
+    firebaseAdmin.obterFirestoreAdmin = () => fake;
+    env('NOTAS_DEV_API_KEY', 'nmcp_fixture'); env('NOTAS_DEV_EMPRESA_ID', 'empresa-fixture');
+    global.fetch = async (url, options) => {
+      const path = new URL(url).pathname.split('/').at(-1);
+      if (path === 'saldo') return Response.json({ notas_disponiveis: 10 });
+      if (path === 'prontidao') return Response.json({ prontidao: { pronto: true } });
+      if (path === 'certificado') return Response.json({ certificado: { status: 'ok', definido: true } });
+      assert.equal(path, 'notas'); assert.equal(options.method, 'POST');
+      sent.push({ key: options.headers['Idempotency-Key'], body: options.body });
+      if (sent.length === 1) throw new Error('tempo esgotado após o envio');
+      return Response.json({ nota: { nota_id: 123, status: 'emitida' } }, { status: 201 });
+    };
+    const data = { modelo: 'nfse', ambiente: 'producao', nome: 'Cliente Teste', documento: '52998224725',
+      centavos: 4000, descricao: 'Trilha do teste', referenciaVenda: 'CX-0042', vendaAvulsaConferida: true };
+    const [a, b] = await Promise.all([criarPrevia(data, 'admin'), criarPrevia(data, 'admin')]);
+    const [um, dois] = await Promise.allSettled([confirmarPrevia(a.token, 'admin'), confirmarPrevia(b.token, 'admin')]);
+    assert.equal(um.status, 'fulfilled');
+    assert.equal(dois.status, 'rejected');
+    assert.equal(await confirmarPrevia(a.token, 'admin'), um.value);
+    await Promise.all([processarOperacaoFiscal(um.value), processarOperacaoFiscal(um.value)]);
+    assert.equal(sent.length, 1);
+    const operacao = `_fiscal_operacoes/${um.value}`;
+    assert.equal(state.get(operacao).estado, 'incerto');
+    write(operacao, { proxima: 0 });
+    assert.equal((await processarOperacaoFiscal(um.value)).estado, 'autorizada');
+    assert.deepEqual(sent[0], sent[1]);
+    assert.equal(state.get(operacao).doc, undefined);
+    await assert.rejects(() => criarPrevia(data, 'admin'), /Já existe uma operação/);
+  } finally {
+    global.fetch = before.fetch; firebaseAdmin.obterFirestoreAdmin = before.db;
+    env('NOTAS_DEV_API_KEY', before.key); env('NOTAS_DEV_EMPRESA_ID', before.empresa);
   }
 });

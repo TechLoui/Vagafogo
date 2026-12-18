@@ -30,13 +30,22 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   URL.createObjectURL = blob => { exportedBlob = blob; return 'blob:fiscal-fixture'; };
   const calls = []; global.IS_REACT_ACT_ENVIRONMENT = true;
   global.fetch = async (url, options) => {
-    calls.push(String(url)); assert.equal(options.headers.Authorization, 'Bearer fixture-token'); assert.equal(options.method, undefined);
+    calls.push(String(url)); assert.equal(options.headers.Authorization, 'Bearer fixture-token');
     const route = new URL(url).pathname.split('/').at(-1);
+    if (route === 'previa' || route === 'confirmar') assert.equal(options.method, 'POST');
+    else assert.equal(options.method, undefined);
+    if (route === 'previa') {
+      const body = JSON.parse(options.body);
+      assert.equal(body.modelo, 'nfse'); assert.equal(body.ambiente, 'homologacao'); assert.equal(body.centavos, 4000);
+    }
+    if (route === 'confirmar') assert.deepEqual(JSON.parse(options.body), { token: 'previa-fixture', confirmado: true });
     const fixtures = {
       status: { configurado: true, ambiente: 'producao' }, saldo: { notas_disponiveis: 0 },
       certificado: { certificado: { definido: false, validade: null, dias_restantes: null, status: 'falta' } },
       prontidao: { prontidao: { pronto: false, itens: [{ id: 'a1', estado: 'falta', titulo: 'Certificado A1', detalhe: 'Envie o certificado.' }] } },
       notas: { notas: [{ nota_id: 12, nfse_numero: '00012', status: 'emitida', valor: '125.50', tomador_razao: 'Cliente de teste', competencia: '2026-12' }] },
+      catalogo: { itens: [] }, previa: { token: 'previa-fixture', modelo: 'nfse', ambiente: 'homologacao', centavos: 4000 },
+      confirmar: { id: 'manual-fixture' }, pedidos: { operacoes: [], proximo: null },
     };
     return new Response(JSON.stringify(fixtures[route]), { headers: { 'Content-Type': 'application/json' } });
   };
@@ -65,5 +74,17 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.match(text(), /Da venda ao documento fiscal/);
     assert.equal(view.root.findAllByType('details').length, 6);
     assert.ok(calls.every(url => !url.includes('/avulsa') && !url.includes('cancelar')));
+    await act(async () => button('Emissão manual').props.onClick());
+    const trilha = view.root.findAllByType('button').find(b => b.props['aria-pressed'] === false && b.findAllByType('strong').some(s => s.children.includes('Trilha')));
+    await act(async () => trilha.props.onClick());
+    await act(async () => view.root.findAllByType('input').find(i => i.props.inputMode === 'decimal').props.onChange({ target: { value: '40,00' } }));
+    await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+    assert.match(text(), /CPF ou CNPJ/);
+    await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+    assert.match(text(), /HOMOLOGAÇÃO · SEM VALOR FISCAL/);
+    assert.ok(calls.every(url => !url.endsWith('/confirmar')));
+    await act(async () => button('Enviar teste').props.onClick());
+    assert.ok(calls.some(url => url.endsWith('/confirmar')));
+    assert.match(text(), /Acompanhamento/);
   } finally { if (view) await act(async () => view.unmount()); global.fetch = previous; global.IS_REACT_ACT_ENVIRONMENT = previousAct; global.document = previousDocument; URL.createObjectURL = previousBlobUrl; }
 });
