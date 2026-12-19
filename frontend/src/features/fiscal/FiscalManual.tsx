@@ -4,7 +4,7 @@ import { useRef } from 'react';
 import { FiscalHeading } from './FiscalHeading';
 
 const steps = [
-  ['Identifique a venda', 'Em Emissão manual, busque e adicione cada item no catálogo. Brunch, bebidas e outros produtos podem ficar na mesma nota. Ajuste as quantidades e os valores cobrados.'],
+  ['Identifique a venda', 'Em Emissão manual, digite o nome ou código no campo Item do catálogo. Selecione o resultado e clique em Adicionar item. Brunch, bebidas e outros produtos podem ficar na mesma nota. Ajuste as quantidades e os valores cobrados.'],
   ['Preencha os dados fiscais', 'Informe a referência da venda e preencha a identificação do cliente conforme o modelo. Na NFS-e de trilha, selecione Sem identificação quando a operação permitir. Para pagamentos eletrônicos, use a instituição e a autorização do comprovante.'],
   ['Revise e confirme', 'Confira o tipo de nota, o ambiente, os itens e o total. Em produção, quem tem perfil de administrador fiscal pode confirmar a emissão oficial.'],
   ['Acompanhe e baixe', 'Em Acompanhamento, consulte o retorno do emissor e baixe PDF e XML. Em Histórico de serviços, use o ZIP para baixar juntos os documentos disponíveis das NFS-e exibidas.'],

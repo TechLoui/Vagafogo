@@ -30,6 +30,26 @@
 .fiscal-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fiscal-catalog, .fiscal-line-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
 .fiscal-catalog { padding: 12px; border-radius: 12px; background: #47907614; }
+.fiscal .fiscal-catalog-search { grid-template-columns: minmax(0, 1fr) auto; }
+.fiscal-catalog-field { position: relative; min-width: 0; }
+.fiscal-catalog-field label { display: block; margin-bottom: 5px; }
+.fiscal-catalog-input { position: relative; }
+.fiscal-catalog-input > svg { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--f-accent, #245440); pointer-events: none; }
+.fiscal .fiscal-catalog-input input { padding-inline-start: 36px; font-size: 1rem; }
+.fiscal-catalog-popup {
+  position: absolute; z-index: 3; inset: calc(100% + 4px) 0 auto;
+  overflow: hidden; border: 1px solid var(--f-border, #cad8ce); border-radius: 10px;
+  background: var(--f-surface, #fffdf7); box-shadow: 0 6px 22px #15372426;
+}
+.fiscal .fiscal-catalog-options { list-style: none; padding: 4px; margin: 0; max-height: min(244px, 40dvh); overflow: auto; }
+.fiscal .fiscal-catalog-options > li {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; margin: 0;
+  padding: 7px 9px; border: 0; border-radius: 6px; cursor: pointer; font-size: .89rem;
+}
+.fiscal-catalog-options li > span { min-width: 0; overflow-wrap: anywhere; }
+.fiscal-catalog-options li > small { flex: none; font-variant-numeric: tabular-nums; color: var(--f-muted, #4c6052); }
+.fiscal .fiscal-catalog-options > li:is(:hover, [aria-selected="true"]) { color: var(--f-accent, #224b35); background: var(--f-soft, #eaf2e7); }
+.fiscal-catalog-popup > p { margin: 0; padding: 8px 12px 11px; }
 .fiscal-import { grid-template-columns: minmax(0, 1fr) auto; }
 .fiscal-import input[type=file] { overflow: hidden; }
 .fiscal-line-fields { grid-template-columns: minmax(0, 2fr) minmax(65px, .5fr) minmax(100px, 1fr) auto; }
@@ -81,6 +101,9 @@
 .fiscal-operation .fiscal-docs { gap: 5px; }
 @media (max-width: 640px) {
   .fiscal-wizard-steps { gap: 4px; }
+  .fiscal .fiscal-catalog-search { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .fiscal-catalog-popup { position: relative; inset: auto; margin-top: 4px; }
+  .fiscal .fiscal-catalog-search > button { justify-self: start; }
   .fiscal-wizard-steps li { font-size: .78rem; padding: 6px; gap: 4px; }
   .fiscal-wizard-steps li span { width: 19px; height: 19px; flex-basis: 19px; }
   .fiscal-choice-row { grid-template-columns: minmax(0, 1fr); }

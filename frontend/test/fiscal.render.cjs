@@ -120,11 +120,26 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     await act(async () => button('Visão geral').props.onClick());
     const fichaBrunch = view.root.findAllByType('button').find(b => b.props.className === 'fiscal-portal-sale' && b.findAllByType('strong').some(s => s.children.includes('Brunch')));
     await act(async () => fichaBrunch.props.onClick());
-    const catalogSelect = () => view.root.findAllByType('label').find(label => directText(label, 'Item do catálogo')).findByType('select');
-    assert.deepEqual(catalogSelect().findAllByType('option').map(option => option.props.value), ['', '1', '2', '3']);
-    for (const code of ['1', '2', '3']) {
-      await act(async () => catalogSelect().props.onChange({ target: { value: code } }));
+    const catalogInput = () => view.root.findByProps({ role: 'combobox' });
+    const catalogOptions = () => view.root.findAllByProps({ role: 'option' });
+    const typeCatalog = (value) => act(async () => catalogInput().props.onChange({ target: { value } }));
+    await act(async () => catalogInput().props.onFocus({ currentTarget: {} }));
+    assert.equal(catalogOptions().length, 3);
+    await typeCatalog('trilha');
+    assert.match(text(), /Nenhum item encontrado/);
+    assert.equal(catalogOptions().length, 0);
+    assert.equal(button('Adicionar item').props.disabled, true);
+    for (const [i, term] of ['adulto brunch', 'agua', '3'].entries()) {
+      await typeCatalog(term);
+      assert.equal(catalogOptions().length, 1);
+      if (i === 1) {
+        let prevented = false;
+        await act(async () => catalogInput().props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() { prevented = true; } }));
+        assert.equal(prevented, true);
+      } else await act(async () => catalogOptions()[0].props.onClick());
+      assert.equal(catalogInput().props['aria-expanded'], false);
       await act(async () => button('Adicionar item').props.onClick());
+      assert.equal(catalogInput().props.value, '');
     }
     const produtos = view.root.findAllByType('button').find(b => b.props['aria-pressed'] === false && b.findAllByType('strong').some(s => s.children.includes('Produtos de balcão')));
     await act(async () => produtos.props.onClick());

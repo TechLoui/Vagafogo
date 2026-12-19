@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { FaArrowLeft, FaArrowRight, FaCheckCircle, FaFileInvoice, FaPlus, FaSearch, FaTrashAlt } from 'react-icons/fa';
+import { FaArrowLeft, FaArrowRight, FaCheckCircle, FaFileInvoice, FaPlus, FaTrashAlt } from 'react-icons/fa';
 import { LuFileCheck2, LuFingerprint, LuListChecks, LuPackageOpen, LuReceiptText, LuSettings2, LuShieldCheck, LuStore, LuUpload, LuWallet } from 'react-icons/lu';
 import { fiscalProfiles, type FiscalProfile } from './fiscalProfiles';
 import type { Draft, DraftLink } from './FiscalRascunhos';
 import { FiscalHeading, FiscalIcon } from './FiscalHeading';
+import { FiscalCatalogo } from './FiscalCatalogo';
 
 export type FiscalRequest = (path: string, init?: RequestInit) => Promise<Response>;
 export type ModeloFiscal = 'nfse' | 'nfce' | 'nfe';
@@ -17,7 +18,6 @@ const centavos = (v: string) => {
   return /^\d+(?:\.\d{1,2})?$/.test(dec) ? Math.round(Number(dec) * 100) : 0;
 };
 const textoValor = (v: number) => v > 0 ? (v / 100).toFixed(2).replace('.', ',') : '';
-const normalizar = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const mensagem = (e: unknown) => e instanceof Error ? e.message : 'Não foi possível concluir esta operação.';
 const json = (body: unknown, method = 'POST'): RequestInit => ({ method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
 const meios = [
@@ -29,7 +29,7 @@ const classFields = [
   ['pis', 'CST PIS', 2], ['cofins', 'CST COFINS', 2], ['cest', 'CEST (se aplicável)', 7],
 ] as const;
 type Tributos = Record<(typeof classFields)[number][0], string>;
-type Catalogo = Tributos & { codigo: string; descricao: string; centavos: number; unidade: string; perfil: Perfil };
+export type Catalogo = Tributos & { codigo: string; descricao: string; centavos: number; unidade: string; perfil: Perfil };
 export type Linha = Tributos & { id: string; codigo: string; descricao: string; preco: string; quantidade: string; unidade: string; perfil: PerfilProduto };
 type Regras = { trilha: { servico: string; cnae: string; nbs: string; configuracaoId: string; aprovada: boolean }; brunch: Tributos & { aprovada: boolean } };
 type Previa = { token: string; ambiente: Ambiente; centavos: number; modelo: ModeloFiscal; referenciaVenda?: string; descricao: string };
@@ -53,8 +53,6 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
   const [etapa, setEtapa] = useState(1);
   const [catalogo, setCatalogo] = useState<Catalogo[]>([]);
   const [config, setConfig] = useState<Regras | null>(null);
-  const [busca, setBusca] = useState('');
-  const [codigo, setCodigo] = useState('');
   const [linhas, setLinhas] = useState<Linha[]>(() => initial && initial.perfil !== 'trilha'
     ? initial.linhas.map(item => ({ ...gerarLinha(initial.perfil === 'brunch' ? 'brunch' : 'balcao'), ...item })) : []);
   const [descricao, setDescricao] = useState(initial?.descricao || 'Visitação à Trilha Vagafogo');
@@ -96,20 +94,17 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
     });
     return () => { ativo = false; };
   }, [request]);
-  const selecionados = catalogo.filter(i => (i.perfil === 'trilha') === (perfil === 'trilha')
-    && normalizar(`${i.codigo} ${i.descricao}`).includes(normalizar(busca.trim())));
+  const itensCatalogo = catalogo.filter(i => (i.perfil === 'trilha') === (perfil === 'trilha'));
   const semTomador = modelo === 'nfse' && tomadorNaoIdentificado;
   const total = modelo === 'nfse' ? centavos(valorServico) : linhas.reduce((sum, row) => sum + centavos(row.preco) * (Number(row.quantidade) || 0), 0);
   const exigirEndereco = modelo === 'nfe' || (modelo === 'nfce' && total >= 1000000);
   const eletronico = ['pix', 'pix_estatico', 'cartao_credito', 'cartao_debito'].includes(pagamento);
   const selecionarPerfil = (next: Perfil) => {
     if (next === perfil) return;
-    setPerfil(next); setCodigo(''); setBusca(''); setClassificacaoConferida(false); setErro('');
+    setPerfil(next); setClassificacaoConferida(false); setErro('');
   };
   const setLinha = (id: string, key: keyof Linha, value: string) => setLinhas(list => list.map(row => row.id === id ? { ...row, [key]: value } : row));
-  function usarCatalogo() {
-    const item = selecionados.find(i => i.codigo === codigo);
-    if (!item) return;
+  function usarCatalogo(item: Catalogo) {
     if (item.perfil === 'trilha') {
       setDescricao(item.descricao);
       setValorServico(textoValor(item.centavos));
@@ -118,7 +113,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
       const p = item.perfil;
       setLinhas(prev => [...prev, { ...gerarLinha(p), ...item, perfil: p, preco: textoValor(item.centavos) }]);
     }
-    setCodigo(''); setBusca(''); setClassificacaoConferida(false);
+    setClassificacaoConferida(false);
   }
   async function saveDraft() {
     if (busy || savingDraft) return;
@@ -194,11 +189,8 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         </fieldset>
         <fieldset className="fiscal-stage-block">
           <legend><LuPackageOpen aria-hidden="true" /> {perfil === 'trilha' ? 'Serviço prestado' : 'Itens da nota'}</legend>
-        {catalogo.length > 0 && <div className="fiscal-catalog">
-          <label><span><FaSearch /> Buscar no catálogo CPlug</span><input type="search" placeholder="Nome ou código do item" value={busca} onChange={e => { setBusca(e.target.value); setCodigo(''); }} /></label>
-          <label>Item do catálogo<select value={codigo} onChange={e => setCodigo(e.target.value)}><option value="">{selecionados.length ? `Selecione (${selecionados.length})` : 'Nenhum item encontrado'}</option>{selecionados.map(i => <option key={i.codigo} value={i.codigo}>{i.codigo} · {i.descricao}</option>)}</select></label>
-          <button type="button" onClick={usarCatalogo} disabled={!codigo || (perfil !== 'trilha' && linhas.length >= 30)}><FaPlus /> {perfil === 'trilha' ? 'Usar item' : 'Adicionar item'}</button>
-        </div>}
+        {catalogo.length > 0 && <FiscalCatalogo key={perfil} itens={itensCatalogo} trilha={perfil === 'trilha'}
+          limite={perfil !== 'trilha' && linhas.length >= 30} onAdd={usarCatalogo} />}
         {catalogStatus === 'loading' && <p className="fiscal-help" role="status">Carregando catálogo…</p>}
         {catalogStatus === 'error' && <p role="alert" className="fiscal-help">Catálogo indisponível. Você ainda pode preencher a venda manualmente.</p>}
         {catalogStatus === 'loaded' && catalogo.length === 0 && <div className="fiscal-help">Catálogo vazio. <button type="button" onClick={regras}>Importar catálogo <FaArrowRight /></button></div>}
