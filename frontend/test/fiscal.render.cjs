@@ -32,12 +32,26 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   const calls = []; global.IS_REACT_ACT_ENVIRONMENT = true;
   global.fetch = async (url, options) => {
     calls.push(String(url)); assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer fixture-token');
-    const route = new URL(url).pathname.split('/').at(-1);
+    const requestUrl = new URL(url);
+    const route = requestUrl.pathname.split('/').at(-1);
     if (route === 'previa' || route === 'confirmar') assert.equal(options.method, 'POST');
     else assert.equal(options.method, undefined);
     if (route === 'zip') {
       assert.equal(new URL(url).searchParams.get('ids'), '12');
       return new Response('zip-fixture', { headers: { 'Content-Type': 'application/zip' } });
+    }
+    if (route === 'notas' && requestUrl.searchParams.has('ambiente')) {
+      const ambiente = requestUrl.searchParams.get('ambiente');
+      const offset = requestUrl.searchParams.get('offset');
+      const nota = ambiente === 'homologacao'
+        ? { nota_id: 1137, nfse_numero: '1', status: 'rejeitada', valor: '40.00' }
+        : offset === '1' ? { nota_id: 1136, nfse_numero: '31', status: 'emitida', valor: '25.00' }
+          : { nota_id: 1138, nfse_numero: '32', status: 'emitida', valor: '40.00', competencia_fiscal: '2026-12' };
+      return Response.json({ total: ambiente === 'producao' ? 2 : 1, notas: [nota] });
+    }
+    if (route === 'danfse' || route === 'xml') {
+      assert.equal(requestUrl.pathname, `/crm/fiscal/notas/1138/${route}`);
+      return new Response(`${route}-fixture`);
     }
     if (route === 'previa') {
       const body = JSON.parse(options.body);
@@ -117,6 +131,19 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     await act(async () => button('Enviar teste').props.onClick());
     assert.ok(calls.some(url => url.endsWith('/confirmar')));
     assert.match(text(), /Acompanhamento/);
+    await act(async () => button('NFS-e · serviço').props.onClick());
+    assert.match(text(), /NFS-e[\s\S]{0,30}32/);
+    assert.match(text(), /Autorizada/);
+    assert.match(text(), /Competência 2026-12/);
+    await act(async () => button('PDF').props.onClick());
+    assert.equal(exportedFilename, 'nfse-1138.pdf');
+    await act(async () => button('XML').props.onClick());
+    assert.equal(exportedFilename, 'nfse-1138.xml');
+    await act(async () => button('Próxima').props.onClick());
+    assert.match(text(), /NFS-e[\s\S]{0,30}31/);
+    await act(async () => view.root.findByType('select').props.onChange({ target: { value: 'homologacao' } }));
+    assert.ok(calls.some(url => url.endsWith('notas?ambiente=homologacao&offset=0')));
+    assert.equal(button('PDF'), undefined);
     await act(async () => button('Visão geral').props.onClick());
     const fichaBrunch = view.root.findAllByType('button').find(b => b.props.className === 'fiscal-portal-sale' && b.findAllByType('strong').some(s => s.children.includes('Brunch')));
     await act(async () => fichaBrunch.props.onClick());

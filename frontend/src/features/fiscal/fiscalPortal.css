@@ -612,6 +612,7 @@
 .fiscal-result-count { font-size: .82rem; color: var(--f-muted); }
 .fiscal-portal .fiscal-operation > div.fiscal-row-title { display: flex; gap: 10px; }
 .fiscal-row-title > :last-child { min-width: 0; overflow-wrap: anywhere; }
+.fiscal-operation .fiscal-row-title > div > small { display: block; }
 .fiscal-operation .fiscal-section-icon { width: 31px; height: 31px; border-radius: 9px; }
 .fiscal-operation .fiscal-section-icon svg { width: 16px; height: 16px; }
 .fiscal-operation .fiscal-tag { display: inline-block; color: #24523f; background: #e9eee3; padding: 2px 7px; border-radius: 7px; }

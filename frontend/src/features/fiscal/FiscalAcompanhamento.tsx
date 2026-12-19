@@ -1,21 +1,23 @@
 import { useEffect, useState } from 'react';
 import { FaDownload, FaFileAlt, FaSyncAlt } from 'react-icons/fa';
-import { LuFileCheck2, LuFileJson, LuFiles, LuListChecks, LuReceiptText, LuSearch, LuSlidersHorizontal } from 'react-icons/lu';
+import { LuFileCheck2, LuFileJson, LuFiles, LuListChecks, LuReceiptText, LuSearch, LuSlidersHorizontal, LuTrees } from 'react-icons/lu';
 import { FiscalHeading, FiscalIcon } from './FiscalHeading';
 import type { FiscalRequest, ModeloFiscal } from './FiscalBalcao';
 
 const statusLabel: Record<string, string> = {
   pronto: 'Na fila', enviando: 'Enviando', pendente: 'Aguardando autorização', autorizada: 'Autorizada', emitida: 'Autorizada',
-  falhou: 'Revise os dados', rejeitada: 'Rejeitada', incerto: 'Envio a confirmar', cancelada: 'Cancelada', denegada: 'Denegada', falha_emissor: 'Falha no emissor',
+  falhou: 'Revise os dados', rejeitada: 'Rejeitada', incerto: 'Envio a confirmar', cancelada: 'Cancelada', denegada: 'Denegada', falha_emissor: 'Falha no emissor', erro: 'Erro',
 };
 const modelos: Record<string, string> = { nfse: 'NFS-e', nfe: 'NF-e', nfce: 'NFC-e' };
 const money = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 type Operacao = { id: string; modelo: ModeloFiscal; centavos: number; estado: string; ambiente: string; notaId?: string;
   referenciaVenda?: string; motivo?: string; atualizadoEm: number };
-type Documento = { id: string; valor?: string; numero?: number; status: string; criado_em?: string };
+type Documento = { id: string; valor?: string | null; numero?: number | string | null; status: string; criado_em?: string; competencia?: string | null };
+type NotaServico = { nota_id: number | string; nfse_numero?: string | null; valor?: string | null; status: string; competencia?: string | null; competencia_fiscal?: string | null };
+const PAGE_SIZE = 20;
 
 export function FiscalAcompanhamento({ request }: { request: FiscalRequest }) {
-  const [tab, setTab] = useState<'pedidos' | 'nfe' | 'nfce'>('pedidos');
+  const [tab, setTab] = useState<'pedidos' | ModeloFiscal>('pedidos');
   const [ambiente, setAmbiente] = useState('producao');
   const [busca, setBusca] = useState('');
   const [situacao, setSituacao] = useState('');
@@ -30,13 +32,25 @@ export function FiscalAcompanhamento({ request }: { request: FiscalRequest }) {
   const antes = page.at(-1);
   useEffect(() => {
     let live = true;
-    const path = tab === 'pedidos' ? 'emissao/pedidos' : `emissao/documentos/${tab}`;
-    const query = new URLSearchParams({ ...(tab === 'pedidos' ? {} : { ambiente }), ...(antes ? { antes: String(antes) } : {}) });
+    const path = tab === 'pedidos' ? 'emissao/pedidos' : tab === 'nfse' ? 'notas' : `emissao/documentos/${tab}`;
+    const offset = antes ?? 0;
+    const query = new URLSearchParams(tab === 'nfse' ? { ambiente, offset: String(offset) } : {
+      ...(tab === 'pedidos' ? {} : { ambiente }), ...(antes ? { antes: String(antes) } : {}),
+    });
     const consultar = async (manual: boolean) => {
       if (manual) { setLoading(true); setErro(''); setOperacoes([]); setDocumentos([]); }
       try {
-        const r = await (await request(`${path}?${query}`)).json();
+        const r = await (await request(`${path}${query.size ? `?${query}` : ''}`)).json();
         if (!live) return;
+        if (tab === 'nfse') {
+          const notas: NotaServico[] = Array.isArray(r.notas) ? r.notas : [];
+          setDocumentos(notas.map(nota => ({ id: String(nota.nota_id), numero: nota.nfse_numero, valor: nota.valor,
+            status: nota.status, competencia: nota.competencia_fiscal || nota.competencia })));
+          const seguinte = offset + notas.length;
+          const temMais = typeof r.total === 'number' ? seguinte < r.total : notas.length === PAGE_SIZE;
+          setNext(notas.length && temMais ? seguinte : null);
+          return;
+        }
         if (tab === 'pedidos') setOperacoes(r.operacoes || []);
         else setDocumentos(r.documentos || []);
         setNext(r.proximo || null);
@@ -77,13 +91,13 @@ export function FiscalAcompanhamento({ request }: { request: FiscalRequest }) {
       detail="Confira a autorização e baixe os documentos. A fila de emissão manual se atualiza automaticamente."
       actions={<button type="button" onClick={() => setRecarregar(r => r + 1)} disabled={loading}><FaSyncAlt aria-hidden="true" /> Atualizar</button>} />
     <div className="fiscal-tabs fiscal-document-tabs" role="group" aria-label="Tipo de consulta">
-      {([['pedidos', 'Emissões do painel', LuListChecks], ['nfce', 'NFC-e · consumidor', LuReceiptText], ['nfe', 'NF-e · completa', LuFiles]] as const).map(([id, label, Icon]) =>
+      {([['pedidos', 'Emissões do painel', LuListChecks], ['nfce', 'NFC-e · consumidor', LuReceiptText], ['nfe', 'NF-e · completa', LuFiles], ['nfse', 'NFS-e · serviço', LuTrees]] as const).map(([id, label, Icon]) =>
         <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setPage([]); }}><Icon aria-hidden="true" /> {label}</button>)}
     </div>
     {erro && <p className="fiscal-alert" role="alert">{erro}</p>}
     {tab === 'pedidos' ? <div className="fiscal-filters">
       <label><span><LuSearch aria-hidden="true" /> Referência da venda</span><input type="search" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Pedido ou nota" /></label>
-      <label><span><LuSlidersHorizontal aria-hidden="true" /> Situação</span><select value={situacao} onChange={e => setSituacao(e.target.value)}><option value="">Todas da página</option>{Object.entries(statusLabel).filter(([key]) => key !== 'emitida').map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+      <label><span><LuSlidersHorizontal aria-hidden="true" /> Situação</span><select value={situacao} onChange={e => setSituacao(e.target.value)}><option value="">Todas da página</option>{Object.entries(statusLabel).filter(([key]) => key !== 'emitida' && key !== 'erro').map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
     </div> : <div className="fiscal-filters"><label>Ambiente<select value={ambiente} onChange={e => { setAmbiente(e.target.value); setPage([]); }}>
       <option value="producao">Produção</option><option value="homologacao">Homologação</option></select></label></div>}
     {loading ? <p role="status">Consultando…</p> : tab === 'pedidos' ? (
@@ -99,9 +113,9 @@ export function FiscalAcompanhamento({ request }: { request: FiscalRequest }) {
       </section>)}</div> : <div className="fiscal-empty"><FaFileAlt /><h3>Nenhuma emissão nesta consulta</h3><p>As notas enviadas pelo painel aparecem aqui.</p></div>
     ) : (
       documentos.length ? <div className="fiscal-operation-list">{documentos.map(p => <section key={p.id} className="fiscal-operation">
-        <div className="fiscal-row-title"><FiscalIcon icon={LuFiles} tone="blue" /><div><strong>{modelos[tab]} {p.numero || ''}</strong><small>{p.criado_em ? new Date(p.criado_em).toLocaleString('pt-BR') : p.id}</small></div></div>
+        <div className="fiscal-row-title"><FiscalIcon icon={tab === 'nfse' ? LuTrees : LuFiles} tone="blue" /><div><strong>{modelos[tab]} {p.numero || ''}</strong><small>{p.competencia ? `Competência ${p.competencia}` : p.criado_em ? new Date(p.criado_em).toLocaleString('pt-BR') : `Documento ${p.id}`}</small></div></div>
         <div>{p.valor && <strong>{money(Number(p.valor.replace(',', '.')))}</strong>}{state(p.status)}</div>
-        {['autorizada','cancelada'].includes(p.status) && docs(tab, p.id)}
+        {['autorizada','emitida','cancelada'].includes(p.status) && docs(tab, p.id)}
       </section>)}</div> : <div className="fiscal-empty"><FaFileAlt /><h3>Nenhum documento encontrado</h3><p>Confira o ambiente selecionado.</p></div>
     )}
     {(!loading && (page.length > 0 || next)) && <div className="fiscal-pagination">
