@@ -1,7 +1,7 @@
 export type Modelo = 'nfse' | 'nfce' | 'nfe';
 export type Ambiente = 'homologacao' | 'producao';
 export type FiscalDoc = { modelo: Modelo; ambiente: Ambiente; centavos: number; payload: Record<string, unknown> };
-export type Trilha = { servico: string; cnae: string; nbs: string; configuracaoId: string; aprovada: boolean };
+export type Trilha = { servico: string; cnae: string; nbs: string; configuracaoId: string; semRetencao?: boolean; aprovada: boolean };
 export type Produto = { ncm: string; cfop: string; csosn: string; origem: string; pis: string; cofins: string; cest: string };
 export type Brunch = Produto & { aprovada: boolean };
 export type Preferencias = { trilha: Trilha; brunch: Brunch };
@@ -52,7 +52,7 @@ export function lerPreferencias(raw: Record<string, unknown>): Preferencias {
   const b = (raw.brunch || {}) as Record<string, unknown>;
   const trilha: Trilha = {
     servico: str(t.servico, 8), cnae: digits(t.cnae), nbs: digits(t.nbs),
-    configuracaoId: str(t.configuracaoId, 64), aprovada: t.aprovada === true,
+    configuracaoId: str(t.configuracaoId, 64), semRetencao: t.semRetencao === true, aprovada: t.aprovada === true,
   };
   if (!/^\d{2}\.\d{2}\.\d{2}$/.test(trilha.servico) || !/^\d{7}$/.test(trilha.cnae) || !/^\d{9}$/.test(trilha.nbs)
       || (trilha.configuracaoId && !safeId(trilha.configuracaoId))) fail('Informe o serviço nacional, CNAE e NBS válidos para a trilha.');
@@ -95,7 +95,8 @@ export function montarDocumento(raw: Record<string, unknown>, config: Preferenci
       ...(semTomador ? { tomador_tipo: 'nao_identificado' } : { tomador_doc: doc, tomador_razao: nome }),
       ...(competencia ? { competencia_fiscal: competencia } : {}),
       ...(config.trilha.configuracaoId ? { configuracao_id: config.trilha.configuracaoId } : {}),
-      configuracao: { codigo_servico: config.trilha.servico, codigo_cnae: config.trilha.cnae, codigo_nbs: config.trilha.nbs },
+      configuracao: { codigo_servico: config.trilha.servico, codigo_cnae: config.trilha.cnae, codigo_nbs: config.trilha.nbs,
+        ...(config.trilha.semRetencao ? { iss_retido: false } : {}) },
     } };
   }
   if (!Array.isArray(raw.itens) || raw.itens.length < 1 || raw.itens.length > 30) throw new FiscalError('Inclua de 1 a 30 itens.');

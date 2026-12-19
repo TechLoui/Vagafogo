@@ -56,6 +56,8 @@
 .fiscal-tax-grid { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
 .fiscal-wizard label, .fiscal-rule-box label { display: grid; gap: 5px; font-size: .88rem; font-weight: 600; min-width: 0; }
 .fiscal-wizard label > small, .fiscal-rule-box label > small { font-weight: 400; }
+.fiscal-sale-reference { min-width: 0; }
+.fiscal.fiscal-portal .fiscal-sale-reference > button { white-space: normal; justify-content: flex-start; text-align: start; margin-top: 6px; }
 .fiscal-wizard input:not([type=checkbox]), .fiscal-wizard select,
 .fiscal-rule-box input:not([type=checkbox]), .fiscal-history .fiscal-filters input {
   min-width: 0; width: 100%; min-height: 40px; border: 1px solid #83978960;

@@ -31,7 +31,7 @@ const classFields = [
 type Tributos = Record<(typeof classFields)[number][0], string>;
 export type Catalogo = Tributos & { codigo: string; descricao: string; centavos: number; unidade: string; perfil: Perfil };
 export type Linha = Tributos & { id: string; codigo: string; descricao: string; preco: string; quantidade: string; unidade: string; perfil: PerfilProduto };
-type Regras = { trilha: { servico: string; cnae: string; nbs: string; configuracaoId: string; aprovada: boolean }; brunch: Tributos & { aprovada: boolean } };
+type Regras = { trilha: { servico: string; cnae: string; nbs: string; configuracaoId: string; semRetencao?: boolean; aprovada: boolean }; brunch: Tributos & { aprovada: boolean } };
 type Previa = { token: string; ambiente: Ambiente; centavos: number; modelo: ModeloFiscal; referenciaVenda?: string; descricao: string };
 const gerarLinha = (perfil: PerfilProduto): Linha => ({
   id: globalThis.crypto.randomUUID(), perfil, codigo: '', descricao: perfil === 'brunch' ? 'Brunch Gastronômico' : '',
@@ -246,7 +246,14 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         <fieldset className="fiscal-stage-block">
           <legend><LuWallet aria-hidden="true" /> {modelo === 'nfse' ? 'Dados do serviço' : 'Venda e pagamento'}</legend>
         <div className="fiscal-form-grid">
-          {ambiente === 'producao' && <label>Referência da venda<input required placeholder="Ex.: BALCAO-1045" maxLength={80} value={referenciaVenda} onChange={e => setReferenciaVenda(e.target.value)} /><small>Use o código do pedido ou da comanda. Evita emissão duplicada.</small></label>}
+          {ambiente === 'producao' && <div className="fiscal-sale-reference">
+            <label>Referência da venda<input required placeholder="Ex.: BALCAO-1045" maxLength={80} value={referenciaVenda} onChange={e => setReferenciaVenda(e.target.value)} />
+              <small>Use o número do pedido ou da comanda. Se for corrigir uma nota rejeitada, mantenha a referência original.</small></label>
+            {!referenciaVenda.trim() && <button type="button" onClick={() => {
+              setReferenciaVenda(`BALCAO-${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`);
+              setErro('');
+            }}>Gerar referência para venda sem comanda</button>}
+          </div>}
           {modelo === 'nfse' ? <label>Competência do serviço<input type="month" value={competencia} onChange={e => setCompetencia(e.target.value)} /></label>
             : <label>Forma de pagamento<select value={pagamento} onChange={e => setPagamento(e.target.value)}>{meios.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
         </div>
@@ -358,6 +365,7 @@ export function FiscalRegras({ request, refresh }: { request: FiscalRequest; ref
             <input required={k !== 'configuracaoId'} value={config.trilha[k]} onChange={e => setConfig(c => c && ({ ...c, trilha: { ...c.trilha, [k]: e.target.value, aprovada: false } }))} />
           </label>)}
         </div>
+        <label className="fiscal-check"><input type="checkbox" checked={config.trilha.semRetencao === true} onChange={e => setConfig({ ...config, trilha: { ...config.trilha, semRetencao: e.target.checked, aprovada: false } })} /> Emitir a trilha sem retenção de ISS</label>
         <label className="fiscal-check"><input type="checkbox" checked={config.trilha.aprovada} onChange={e => setConfig({ ...config, trilha: { ...config.trilha, aprovada: e.target.checked } })} /> A contabilidade confirmou serviço, competência, ISS, retenções e tributos.</label>
       </fieldset>
       <fieldset className="fiscal-stage-block"><legend><LuReceiptText aria-hidden="true" /> Brunch · NFC-e ou NF-e</legend>

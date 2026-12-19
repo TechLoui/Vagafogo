@@ -95,7 +95,7 @@ export async function criarPrevia(raw: Record<string, unknown>, uid: string) {
   const idVenda = refVenda && doc.ambiente === 'producao' ? `venda-${hash(refVenda).slice(0, 40)}` : '';
   const existing = idVenda ? (await db.collection(FILA).doc(idVenda).get()).data() : null;
   if (existing && !['falhou', 'rejeitada'].includes(existing.estado)) {
-    throw new FiscalError('Já existe uma operação para essa referência de venda. Consulte Acompanhamento.', 409);
+    throw new FiscalError('Já existe uma operação para essa referência de venda. Consulte Acompanhamento. Para outra venda, use a referência da nova comanda.', 409);
   }
   if (doc.ambiente === 'producao') {
     const serie = await prontidaoDocumento(doc.modelo, doc.ambiente);

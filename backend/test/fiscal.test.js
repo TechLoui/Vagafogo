@@ -172,6 +172,9 @@ test('NFS-e da trilha omite dados do tomador somente com escolha explícita', ()
   const { payload } = montarDocumento(anonima, cfg);
   assert.equal(payload.tomador_tipo, 'nao_identificado');
   assert.ok(!Object.hasOwn(payload, 'tomador_doc') && !Object.hasOwn(payload, 'tomador_razao'));
+  const semRetencao = lerPreferencias({ ...cfg, trilha: { ...cfg.trilha, semRetencao: true } });
+  assert.equal(montarDocumento(anonima, semRetencao).payload.configuracao.iss_retido, false);
+  assert.equal(payload.configuracao.iss_retido, undefined);
   assert.throws(() => montarDocumento({ ...anonima, nome: 'Comprador Teste' }, cfg), /Retire os dados/);
   assert.throws(() => montarDocumento({ ...anonima, itens: [item] }, cfg), /mercadorias separada/);
   assert.throws(() => montarDocumento(anonima, configInicial), /configuração fiscal de trilha/);
