@@ -34,7 +34,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     calls.push(String(url)); assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer fixture-token');
     const requestUrl = new URL(url);
     const route = requestUrl.pathname.split('/').at(-1);
-    if (['previa', 'confirmar', 'verificar'].includes(route)) assert.equal(options.method, 'POST');
+    if (['previa', 'confirmar', 'verificar', 'revisar'].includes(route)) assert.equal(options.method, 'POST');
     else assert.equal(options.method, undefined);
     if (route === 'zip') {
       assert.equal(new URL(url).searchParams.get('ids'), '12');
@@ -86,6 +86,19 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
       assert.equal(requestUrl.pathname, '/crm/fiscal/emissao/pedidos/manual-fixture/verificar');
       operacao = { ...operacao, estado: 'autorizada', notaId: '1138' };
       return Response.json(operacao);
+    }
+    if (route === 'reservas') {
+      const reservas = [{ id: 'reserva-autorizada', atividade: 'Trilha Vagafogo', nome: 'Visitante de teste', data: '2026-12-19', horario: '14:00',
+        pagoEm: Date.UTC(2026, 11, 19, 15), centavos: 4000, forma: 'PIX', estado: 'enviada',
+        documentos: [{ id: 'reserva-nfse', notaId: '1138', centavos: 4000, modelo: 'nfse', estado: 'autorizada' }] },
+      { id: 'reserva-combo', atividade: 'Brunch + Trilha', nome: 'Equipe de teste', pagoEm: Date.UTC(2026, 11, 19, 15), centavos: 16000,
+        forma: 'PIX', estado: 'pendencia', motivo: 'Informe a parcela da trilha.', documentos: [] }];
+      return Response.json({ reservas: requestUrl.searchParams.has('id') ? reservas.filter(item => item.id === requestUrl.searchParams.get('id')) : reservas });
+    }
+    if (route === 'revisar') {
+      assert.equal(requestUrl.pathname, '/crm/fiscal/emissao/reservas/reserva-combo/revisar');
+      assert.deepEqual(JSON.parse(options.body), { trilhaCentavos: 3000 });
+      return Response.json({ estado: 'aguardando' });
     }
     const fixtures = {
       status: { configurado: true, ambiente: 'producao' }, saldo: { notas_disponiveis: 0 },
@@ -224,5 +237,17 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.match(text(), /Envio a confirmar/);
     assert.match(text(), /Confira Acompanhamento antes de tentar emitir novamente/);
     assert.equal(button('Baixar XML'), undefined);
+    await act(async () => button('Ver acompanhamento').props.onClick());
+    await act(async () => button('Notas das reservas').props.onClick());
+    assert.match(text(), /Visitante de teste/);
+    assert.match(text(), /Revisão necessária/);
+    await act(async () => button('PDF').props.onClick());
+    assert.equal(exportedFilename, 'nfse-1138.pdf');
+    await act(async () => view.root.findByProps({ placeholder: '0,00' }).props.onChange({ target: { value: '30,00' } }));
+    await act(async () => view.root.findAllByType('form')[1].props.onSubmit({ preventDefault() {} }));
+    assert.ok(calls.some(url => url.endsWith('/reserva-combo/revisar')));
+    await act(async () => view.root.findByProps({ placeholder: 'Cole o código da reserva' }).props.onChange({ target: { value: 'reserva-autorizada' } }));
+    await act(async () => view.root.findAllByType('form')[0].props.onSubmit({ preventDefault() {} }));
+    assert.doesNotMatch(text(), /Equipe de teste/);
   } finally { if (view) await act(async () => view.unmount()); global.fetch = previous; global.IS_REACT_ACT_ENVIRONMENT = previousAct; global.document = previousDocument; URL.createObjectURL = previousBlobUrl; }
 });

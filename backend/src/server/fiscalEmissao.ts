@@ -2,11 +2,12 @@ import type { Router, Request, Response } from 'express';
 import { exigirAdminFiscal, FISCAL_ACCESS_COLLECTION, fiscalEmail, obterIdentidadeFiscal, perfilDaEquipeFiscal } from '../middleware/fiscalAuth';
 import { obterAuthAdmin } from '../services/firebaseAdmin';
 import { lerCatalogoCPlug } from '../services/fiscalCatalogo';
-import { FiscalError, lerPreferencias, safeId } from '../services/fiscalDocument';
+import { digits, documentoValido, FiscalError, lerPreferencias, safeId, str, validarEndereco } from '../services/fiscalDocument';
 import { confirmarPrevia, configFiscal, configRef, criarPrevia, dbFiscal, lerConfig,
   listarOperacoes, processarOperacaoFiscal, verificarOperacao } from '../services/fiscalWorkflow';
 import { consultarNotasDev, seriesProducaoNotasDev } from '../services/notasDev';
 import { fiscalDraftRef, listarRascunhos, salvarRascunho, excluirRascunho } from '../services/fiscalDrafts';
+import { listarReservasFiscais, revisarReservaFiscal } from '../services/fiscalReservas';
 
 const wrap = (handler: (req: Request, res: Response) => Promise<unknown>) => async (req: Request, res: Response) => {
   try { await handler(req, res); }
@@ -150,6 +151,29 @@ export function montarRotasEmissaoFiscal(router: Router) {
     const antes = req.query.antes === undefined ? 0 : Number(req.query.antes);
     if (!Number.isSafeInteger(antes) || antes < 0) throw new FiscalError('Página inválida.');
     res.json(await listarOperacoes(antes));
+  }));
+  router.get('/emissao/reservas', wrap(async (req, res) => {
+    const offset = req.query.offset === undefined ? 0 : Number(req.query.offset);
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 100_000) throw new FiscalError('Página inválida.');
+    const id = req.query.id === undefined ? undefined : validaId(req.query.id);
+    res.json(await listarReservasFiscais(offset, id));
+  }));
+  router.post('/emissao/reservas/:id/revisar', exigirAdminFiscal, wrap(async (req, res) => {
+    const { trilhaCentavos, instituicao, autorizacao, endereco } = req.body || {};
+    let vinculo: { cnpj: string; autorizacao: string } | undefined;
+    if (instituicao !== undefined || autorizacao !== undefined) {
+      const cnpj = digits(instituicao);
+      const codigo = str(autorizacao, 33);
+      if (cnpj.length !== 14 || !documentoValido(cnpj) || !/^[A-Za-z0-9_-]{1,32}$/.test(codigo) || /^\d{13,19}$/.test(codigo)) {
+        throw new FiscalError('Confira o CNPJ da instituição e a autorização do comprovante.');
+      }
+      vinculo = { cnpj, autorizacao: codigo };
+    }
+    await revisarReservaFiscal(validaId(req.params.id), {
+      ...(trilhaCentavos !== undefined ? { trilhaCentavos } : {}), ...(vinculo ? { vinculo } : {}),
+      ...(endereco ? { endereco: validarEndereco(endereco) } : {}),
+    });
+    res.json({ estado: 'aguardando' });
   }));
   router.post('/emissao/previa', wrap(async (req, res) => {
     res.status(201).json(await criarPrevia(req.body || {}, obterIdentidadeFiscal(res).uid));

@@ -4,6 +4,7 @@ import { obterFirestoreAdmin } from './firebaseAdmin';
 import { consultarNotasDev, seriesProducaoNotasDev } from './notasDev';
 import { Ambiente, configInicial, FiscalDoc, FiscalError, Modelo, montarDocumento, Preferencias, resource, safeId, str } from './fiscalDocument';
 import { conferirVersaoRascunho, fiscalDraftRef, lerReferenciaRascunho, type DraftLink } from './fiscalDrafts';
+import { verificarPagamentoReserva } from './fiscalReservaPagamento';
 
 const FILA = '_fiscal_operacoes';
 const CONFIG = '_fiscal_config';
@@ -22,6 +23,8 @@ export const lerConfig = (data?: FirebaseFirestore.DocumentData): Preferencias =
 });
 export const configFiscal = async () => lerConfig((await configRef(dbFiscal()).get()).data());
 const frozenConfig = (config: Preferencias) => hash(config);
+const operacaoPorVenda = (referencia: string) => `venda-${hash(referencia).slice(0, 40)}`;
+export const referenciaFiscalReserva = (id: string, modelo: Modelo) => `RESERVA-${id.toUpperCase()}-${modelo === 'nfse' ? 'TRILHA' : 'BRUNCH'}`;
 const time = (value: unknown) => value instanceof Date ? value.getTime()
   : value && typeof (value as { toMillis?: unknown }).toMillis === 'function' ? (value as FirebaseFirestore.Timestamp).toMillis()
   : 0;
@@ -72,12 +75,26 @@ type Operacao = {
   modelo?: Modelo; centavos: number; doc?: FiscalDoc; notaId?: string;
   criadoEm: number; atualizadoEm: number; enviadoEm?: number; tentativas: number; motivo?: string; lease?: string; criadoPor?: string;
   submissao: string; versao: string; rejeicoes?: { notaId: string; motivo: string; atualizadoEm: number }[];
+  reservaId?: string; pagamentoId?: string; reservaCentavos?: number;
 };
 export function operacaoPublica(snap: FirebaseFirestore.DocumentSnapshot) {
   const d = snap.data() as Operacao | undefined;
   if (!d) throw new FiscalError('Operação não encontrada.', 404);
   return { id: snap.id, ambiente: d.ambiente, estado: d.estado,
-    modelo: d.modelo, centavos: d.centavos, notaId: d.notaId, atualizadoEm: d.atualizadoEm, motivo: d.motivo, referenciaVenda: d.referenciaVenda };
+    modelo: d.modelo, centavos: d.centavos, notaId: d.notaId, atualizadoEm: d.atualizadoEm, motivo: d.motivo, referenciaVenda: d.referenciaVenda,
+    reservaId: d.reservaId };
+}
+
+export function operacoesDaReserva(db: FirebaseFirestore.Firestore, id: string, documentos: FiscalDoc[], config: Preferencias, pagamento: { id: string; centavos: number }) {
+  const now = Date.now();
+  return documentos.map(doc => {
+    const referenciaVenda = referenciaFiscalReserva(id, doc.modelo);
+    const ref = db.collection(FILA).doc(operacaoPorVenda(referenciaVenda));
+    const dados = { doc, modelo: doc.modelo, ambiente: doc.ambiente, centavos: doc.centavos, estado: 'pronto',
+      reservaId: id, pagamentoId: pagamento.id, reservaCentavos: pagamento.centavos, referenciaVenda, criadoEm: now, atualizadoEm: now, proxima: now, tentativas: 0,
+      criadoPor: 'automacao-reservas', submissao: ref.id, versao: frozenConfig(config) };
+    return { ref, dados };
+  });
 }
 
 export async function criarPrevia(raw: Record<string, unknown>, uid: string) {
@@ -87,15 +104,18 @@ export async function criarPrevia(raw: Record<string, unknown>, uid: string) {
   if (raw.ambiente === 'producao' && raw.vendaAvulsaConferida !== true) {
     throw new FiscalError('Confirme que é uma venda de balcão ainda sem nota no Asaas, CPlug ou outro emissor.');
   }
-  const doc = montarDocumento(raw, config);
   const refVenda = str(raw.referenciaVenda, 90).toUpperCase();
-  if (doc.ambiente === 'producao' && (!/^[A-Z0-9][A-Z0-9_.-]{1,79}$/.test(refVenda) || /^\d{13,19}$/.test(refVenda))) {
+  if (raw.ambiente === 'producao' && (!/^[A-Z0-9][A-Z0-9_.-]{1,79}$/.test(refVenda) || /^\d{13,19}$/.test(refVenda))) {
     throw new FiscalError('Informe uma referência única da venda, como o número do pedido. Use letras, números, ponto, traço ou sublinhado.');
   }
-  const idVenda = refVenda && doc.ambiente === 'producao' ? `venda-${hash(refVenda).slice(0, 40)}` : '';
+  const idVenda = refVenda && raw.ambiente === 'producao' ? operacaoPorVenda(refVenda) : '';
   const existing = idVenda ? (await db.collection(FILA).doc(idVenda).get()).data() : null;
   if (existing && !['falhou', 'rejeitada'].includes(existing.estado)) {
     throw new FiscalError('Já existe uma operação para essa referência de venda. Consulte Acompanhamento. Para outra venda, use a referência da nova comanda.', 409);
+  }
+  const doc = montarDocumento(raw, config, existing?.reservaId ? 2 : 1);
+  if (existing?.reservaId && (doc.modelo !== existing.modelo || doc.centavos !== existing.centavos)) {
+    throw new FiscalError('A correção deve manter o modelo e o valor registrados para este documento da reserva.', 409);
   }
   if (doc.ambiente === 'producao') {
     const serie = await prontidaoDocumento(doc.modelo, doc.ambiente);
@@ -129,6 +149,7 @@ export async function confirmarPrevia(token: string, uid: string, podeEmitirOfic
     tx.set(ref, { doc, modelo: doc.modelo, ambiente: doc.ambiente, centavos: doc.centavos,
       estado: 'pronto', criadoEm: existing?.criadoEm || now, atualizadoEm: now, proxima: now, tentativas: 0,
       criadoPor: uid, referenciaVenda: draft.refVenda || '', submissao: token, versao: draft.versao,
+      ...(existing?.reservaId && existing.pagamentoId ? { reservaId: existing.reservaId, pagamentoId: existing.pagamentoId, reservaCentavos: existing.reservaCentavos } : {}),
       rejeicoes: existing?.estado === 'rejeitada' ? [...(existing.rejeicoes || []), {
         notaId: existing.notaId || '', motivo: existing.motivo || '', atualizadoEm: existing.atualizadoEm,
       }].slice(-10) : existing?.rejeicoes || [] });
@@ -199,6 +220,11 @@ export async function processarOperacaoFiscal(id: string) {
     const doc = job.doc;
     if (!doc) throw new FiscalError('Operação sem documento fiscal.', 409);
     if (!mayHaveSent) {
+      if (job.reservaId && job.pagamentoId) {
+        const reserva = await db.collection('reservas').doc(job.reservaId).get();
+        const pago = await verificarPagamentoReserva(job.reservaId, reserva.data() || {}, job.pagamentoId);
+        if (job.reservaCentavos !== pago.centavos) throw new FiscalError('O total da reserva mudou depois do preparo desta nota.', 409);
+      }
       const serie = await prontidaoDocumento(doc.modelo, doc.ambiente);
       if (serie !== undefined && doc.payload.serie !== serie) throw new FiscalError('A série fiscal mudou. Refazer a revisão com a mesma referência.', 409);
       if (doc.modelo !== 'nfse') {

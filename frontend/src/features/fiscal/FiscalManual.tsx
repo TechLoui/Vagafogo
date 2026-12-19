@@ -15,7 +15,7 @@ const faq = [
   ['Como emitir brunch e trilha na mesma venda?', 'Faça uma emissão para o brunch e outra para a trilha, cada uma com o valor da sua parte e uma referência de venda distinta.'],
   ['O que fazer com uma nota rejeitada?', 'Leia o motivo em Acompanhamento. Corrija a causa e, se a nota foi rejeitada, use a mesma referência ao preparar a correção. Se o envio estiver pendente ou incerto, consulte a operação antes de reenviar.'],
   ['Onde atualizar o catálogo e as regras?', 'Em Configuração fiscal, confira o cadastro do emissor, as regras do brunch e da trilha e a importação CPlug. Revise a classificação e valide uma prévia antes de confirmar a emissão.'],
-  ['E as vendas do Asaas?', 'O Asaas já emite as notas das vendas dele. Use o painel nas vendas de balcão que ainda precisam de nota.'],
+  ['Onde ficam as reservas pagas pelo Asaas?', 'Abra Notas das reservas para ver a cobrança e os documentos emitidos pelo Notas Dev. Reservas futuras ficam programadas para a data da visita. Se houver pendência, confira o aviso e use Revisar emissão para aplicar o rateio, o comprovante ou o endereço fiscal quando necessário.'],
 ];
 
 export function FiscalManual() {

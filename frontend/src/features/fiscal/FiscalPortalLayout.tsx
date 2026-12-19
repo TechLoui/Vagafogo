@@ -17,6 +17,7 @@ const pages = [
   { id: 'balcao', label: 'Emissão manual', icon: issueArt, photo: food, description: 'Prepare a nota em três etapas, dos itens à revisão.' },
   { id: 'rascunhos', label: 'Rascunhos', icon: draftArt, photo: windowPhoto, description: 'Retome uma venda salva ou deixe o preparo para outro membro da equipe.' },
   { id: 'acompanhamento', label: 'Acompanhamento', icon: trackingArt, photo: forest, description: 'Confira as autorizações, consulte rejeições e baixe PDF e XML.' },
+  { id: 'reservas', label: 'Notas das reservas', icon: historyArt, photo: forest, description: 'Pagamento, emissão e documentos de cada reserva.' },
   { id: 'historico', label: 'Histórico de serviços', icon: historyArt, photo: coffee, description: 'Consulte as notas de serviço e exporte os resultados.' },
   { id: 'configuracao', label: 'Configuração fiscal', icon: settingsArt, photo: leaves, description: 'Confira o emitente, as regras fiscais e o catálogo do balcão.' },
   { id: 'ajuda', label: 'Manual fiscal', icon: manualArt, photo: forest, description: 'Consulte o passo a passo para o balcão e a contabilidade.' },
@@ -27,7 +28,7 @@ export type FiscalSection = (typeof pages)[number]['id'];
 
 const menuGroups: { label: string; sections: FiscalSection[] }[] = [
   { label: 'Operação', sections: ['resumo', 'balcao', 'rascunhos'] },
-  { label: 'Consultas', sections: ['acompanhamento', 'historico'] },
+  { label: 'Consultas', sections: ['acompanhamento', 'reservas', 'historico'] },
   { label: 'Gestão e ajuda', sections: ['configuracao', 'acessos', 'ajuda'] },
 ];
 

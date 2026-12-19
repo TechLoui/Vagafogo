@@ -71,7 +71,7 @@ export function validarEndereco(raw: Record<string, unknown>) {
 }
 
 const meios = ['dinheiro','pix','pix_estatico','cartao_credito','cartao_debito','boleto'];
-export function montarDocumento(raw: Record<string, unknown>, config: Preferencias): FiscalDoc {
+export function montarDocumento(raw: Record<string, unknown>, config: Preferencias, presenca: 1 | 2 = 1): FiscalDoc {
   if (!modeloValido(raw.modelo)) throw new FiscalError('Escolha o modelo de nota.');
   const modelo = raw.modelo;
   if (raw.ambiente !== 'homologacao' && raw.ambiente !== 'producao') throw new FiscalError('Escolha o ambiente da nota.');
@@ -139,7 +139,7 @@ export function montarDocumento(raw: Record<string, unknown>, config: Preferenci
   if (ambiente === 'producao' && eletronico && (!credenciadora || !autorizacao)) fail('Informe o CNPJ da instituição e o código de autorização do pagamento eletrônico.');
   return { modelo, ambiente, centavos, payload: {
     ambiente, natureza_operacao: 'Venda de mercadoria', tipo: 'saida', finalidade: 'normal', consumidor_final: true,
-    presenca: 1,
+    presenca,
     ...(doc ? { destinatario: {
       [doc.length === 14 ? 'cnpj' : 'cpf']: doc, ...(nome ? { nome } : {}), ind_ie: modelo === 'nfce' ? 9 : ieTipo,
       ...(ieTipo === 1 && modelo === 'nfe' ? { ie } : {}), ...(endereco ? { endereco } : {}),

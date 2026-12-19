@@ -630,6 +630,36 @@
 .fiscal-export-bar small { display: block; color: var(--f-muted); margin-top: 2px; }
 .fiscal-export-bar .fiscal-docs button { min-height: 39px; }
 
+.fiscal-portal .fiscal-reserva-filtros { align-items: end; padding: 11px; margin-inline: 0; border: 1px solid var(--f-border); border-radius: 12px; }
+.fiscal-reserva-filtros label { flex: 1 1 235px; }
+.fiscal-reserva-filtros button { min-height: 40px; }
+.fiscal-reserva-lista { display: grid; gap: 12px; }
+.fiscal-reserva-card { border: 1px solid var(--f-border); border-radius: 14px; background: #fffdf9; overflow: hidden; }
+.fiscal-reserva-card > header {
+  display: flex; align-items: start; flex-wrap: wrap; justify-content: space-between; gap: 9px 18px;
+  padding: 13px; background: linear-gradient(110deg, #eef2e8, #f9f7ef 75%);
+}
+.fiscal-portal .fiscal-reserva-card h3 { margin: 0 0 2px; font-size: 1rem; }
+.fiscal-portal .fiscal-reserva-card p { margin: 3px 0; }
+.fiscal-reserva-pago strong { font-size: 1.08rem; }
+.fiscal-reserva-pago small { display: flex; align-items: center; gap: 4px; color: var(--f-muted); }
+.fiscal-reserva-codigo { display: block; color: var(--f-muted); overflow-wrap: anywhere; }
+.fiscal-portal .fiscal-reserva-notas { margin: 0; padding: 0; list-style: none; }
+.fiscal-reserva-notas li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 9px; padding: 10px 13px; }
+.fiscal-reserva-notas li + li { border-top: 1px solid var(--f-border); }
+.fiscal-reserva-notas li small { display: block; color: var(--f-muted); overflow-wrap: anywhere; }
+.fiscal-reserva-nota-acoes, .fiscal-reserva-estado { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.fiscal-reserva-estado, .fiscal-reserva-card > .fiscal-notice { margin: 10px 13px; }
+.fiscal-reserva-review { margin: 10px 13px 13px; border-top: 1px solid var(--f-border); padding-top: 9px; }
+.fiscal-reserva-review summary { cursor: pointer; font-weight: 650; color: var(--f-accent); }
+.fiscal-reserva-review summary svg { display: inline; vertical-align: -.15em; }
+.fiscal-reserva-review form > details { background: #f7f6ef; border-radius: 9px; padding: 8px; margin-bottom: 6px; }
+.fiscal-reserva-review form > button { margin-top: 4px; min-height: 40px; }
+@media (max-width: 540px) {
+  .fiscal-reserva-nota-acoes { width: 100%; justify-content: space-between; }
+  .fiscal-reserva-filtros button { flex: 1; justify-content: center; }
+}
+
 .fiscal-portal .fiscal-result {
   --result-accent: #245440;
   --result-tint: #e9f1e4;

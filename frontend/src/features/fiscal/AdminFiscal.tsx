@@ -3,6 +3,7 @@ import { FaShieldAlt, FaCoins, FaArrowRight, FaFileAlt, FaDownload, FaSearch, Fa
 import { LuArchive, LuCalendarDays, LuFileJson, LuFileSpreadsheet, LuFolderOpen, LuListChecks, LuPackageOpen, LuPlug, LuSettings2, LuSlidersHorizontal } from 'react-icons/lu';
 import { FiscalBalcao, FiscalRegras } from './FiscalBalcao';
 import { FiscalAcompanhamento } from './FiscalAcompanhamento';
+import { FiscalReservas } from './FiscalReservas';
 import { FiscalPortalLayout, type FiscalSection } from './FiscalPortalLayout';
 import type { FiscalProfile } from './fiscalProfiles';
 import { requestFiscal as request, type FiscalRole } from './fiscalApi';
@@ -131,6 +132,7 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
     </nav>}
     {section === 'balcao' && <FiscalBalcao key={draft?.id || 'new'} perfilInicial={saleProfile} draft={draft} draftEnabled={expanded} podeEmitirOficial={role !== 'contador'} request={request} regras={() => setSection('configuracao')} acompanhar={(filtro = '') => { setBuscaEmissao(filtro); setSection('acompanhamento'); setReload(value => value + 1); }} saldo={saldo} />}
     {section === 'acompanhamento' && <FiscalAcompanhamento request={request} buscaInicial={buscaEmissao} />}
+    {section === 'reservas' && <FiscalReservas request={request} podeRevisar={role !== 'contador'} refresh={reload} />}
     {section === 'rascunhos' && expanded && <FiscalRascunhos request={request} onNew={() => openSale()} onOpen={selected => { setDraft(selected); setSection('balcao'); }} />}
     {section === 'acessos' && expanded && role !== 'contador' && <FiscalEquipe request={request} canManageAdmins={role === 'admin'} />}
     {error && <p role="alert" className="fiscal-alert">{error}</p>}
@@ -172,6 +174,7 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
       <article className="fiscal-box fiscal-shortcuts">
         <FiscalHeading icon={LuFolderOpen} title="Consultas e rascunhos" />
         <button type="button" onClick={() => setSection('acompanhamento')}><FaFileAlt aria-hidden="true" /><span><strong>Acompanhar emissões</strong><small>Autorizações, rejeições, PDF e XML</small></span><FaArrowRight aria-hidden="true" /></button>
+        <button type="button" onClick={() => setSection('reservas')}><LuCalendarDays aria-hidden="true" /><span><strong>Consultar notas das reservas</strong><small>Pagamentos, documentos e pendências</small></span><FaArrowRight aria-hidden="true" /></button>
         <button type="button" onClick={() => setSection('historico')}><FaSearch aria-hidden="true" /><span><strong>Histórico de serviços</strong><small>Consulte NFS-e por competência</small></span><FaArrowRight aria-hidden="true" /></button>
         {expanded && <button type="button" onClick={() => setSection('rascunhos')}><LuFolderOpen aria-hidden="true" /><span><strong>Retomar rascunhos</strong><small>Vendas salvas pela equipe</small></span><FaArrowRight aria-hidden="true" /></button>}
       </article>
