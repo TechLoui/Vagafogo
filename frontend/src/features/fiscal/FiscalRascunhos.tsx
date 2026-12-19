@@ -5,7 +5,7 @@ import { fiscalProfiles, type FiscalProfile } from './fiscalProfiles';
 
 export type DraftData = {
   perfil: FiscalProfile; modelo: ModeloFiscal; ambiente: 'producao' | 'homologacao';
-  linhas: Omit<Linha, 'id' | 'perfil'>[]; descricao: string; valorServico: string;
+  linhas: (Omit<Linha, 'id' | 'perfil'> & Partial<Pick<Linha, 'perfil'>>)[]; descricao: string; valorServico: string;
   competencia: string; pagamento: string; referenciaVenda: string;
 };
 export type DraftLink = { id: string; versao: number };

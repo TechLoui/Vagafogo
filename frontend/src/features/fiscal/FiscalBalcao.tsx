@@ -7,6 +7,7 @@ export type FiscalRequest = (path: string, init?: RequestInit) => Promise<Respon
 export type ModeloFiscal = 'nfse' | 'nfce' | 'nfe';
 type Ambiente = 'homologacao' | 'producao';
 type Perfil = FiscalProfile;
+type PerfilProduto = Exclude<Perfil, 'trilha'>;
 const modelos: Record<ModeloFiscal, string> = { nfse: 'NFS-e · serviço', nfce: 'NFC-e · consumidor (65)', nfe: 'NF-e · nota completa (55)' };
 const dinheiro = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const centavos = (v: string) => {
@@ -27,10 +28,10 @@ const classFields = [
 ] as const;
 type Tributos = Record<(typeof classFields)[number][0], string>;
 type Catalogo = Tributos & { codigo: string; descricao: string; centavos: number; unidade: string; perfil: Perfil };
-export type Linha = Tributos & { id: string; codigo: string; descricao: string; preco: string; quantidade: string; unidade: string; perfil: 'brunch' | 'balcao' };
+export type Linha = Tributos & { id: string; codigo: string; descricao: string; preco: string; quantidade: string; unidade: string; perfil: PerfilProduto };
 type Regras = { trilha: { servico: string; cnae: string; nbs: string; configuracaoId: string; aprovada: boolean }; brunch: Tributos & { aprovada: boolean } };
 type Previa = { token: string; ambiente: Ambiente; centavos: number; modelo: ModeloFiscal; referenciaVenda?: string; descricao: string };
-const gerarLinha = (perfil: 'brunch' | 'balcao'): Linha => ({
+const gerarLinha = (perfil: PerfilProduto): Linha => ({
   id: globalThis.crypto.randomUUID(), perfil, codigo: '', descricao: perfil === 'brunch' ? 'Brunch Gastronômico' : '',
   preco: '', quantidade: '1', unidade: 'UN', ncm: '', cfop: '', csosn: '', origem: '', pis: '', cofins: '', cest: '',
 });
@@ -39,7 +40,8 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
   { request: FiscalRequest; acompanhar: () => void; regras: () => void; saldo: number | null; perfilInicial?: Perfil; draft?: Draft; draftEnabled?: boolean; podeEmitirOficial?: boolean }) {
   const initial = draft?.dados;
   const [perfil, setPerfil] = useState<Perfil>(initial?.perfil ?? perfilInicial);
-  const [modelo, setModelo] = useState<ModeloFiscal>(initial?.modelo ?? (perfilInicial === 'trilha' ? 'nfse' : 'nfce'));
+  const [modeloProduto, setModeloProduto] = useState<'nfce' | 'nfe'>(initial?.modelo === 'nfe' ? 'nfe' : 'nfce');
+  const modelo = perfil === 'trilha' ? 'nfse' : modeloProduto;
   const [ambiente, setAmbiente] = useState<Ambiente>(initial?.ambiente ?? 'homologacao');
   const [etapa, setEtapa] = useState(1);
   const [catalogo, setCatalogo] = useState<Catalogo[]>([]);
@@ -53,6 +55,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
   const [competencia, setCompetencia] = useState(initial?.competencia ?? '');
   const [nome, setNome] = useState('');
   const [documento, setDocumento] = useState('');
+  const [tomadorNaoIdentificado, setTomadorNaoIdentificado] = useState(false);
   const [ieTipo, setIeTipo] = useState('9');
   const [ie, setIe] = useState('');
   const [pagamento, setPagamento] = useState(initial?.pagamento ?? 'dinheiro');
@@ -86,33 +89,35 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
     });
     return () => { ativo = false; };
   }, [request]);
-  const selecionados = catalogo.filter(i => i.perfil === perfil && normalizar(`${i.codigo} ${i.descricao}`).includes(normalizar(busca.trim())));
+  const selecionados = catalogo.filter(i => (i.perfil === 'trilha') === (perfil === 'trilha')
+    && normalizar(`${i.codigo} ${i.descricao}`).includes(normalizar(busca.trim())));
+  const semTomador = modelo === 'nfse' && tomadorNaoIdentificado;
   const total = modelo === 'nfse' ? centavos(valorServico) : linhas.reduce((sum, row) => sum + centavos(row.preco) * (Number(row.quantidade) || 0), 0);
   const exigirEndereco = modelo === 'nfe' || (modelo === 'nfce' && total >= 1000000);
   const eletronico = ['pix', 'pix_estatico', 'cartao_credito', 'cartao_debito'].includes(pagamento);
   const selecionarPerfil = (next: Perfil) => {
     if (next === perfil) return;
-    setPerfil(next); setModelo(next === 'trilha' ? 'nfse' : 'nfce');
-    setLinhas([]); setCodigo(''); setBusca(''); setValorServico(''); setClassificacaoConferida(false); setErro('');
+    setPerfil(next); setCodigo(''); setBusca(''); setClassificacaoConferida(false); setErro('');
   };
   const setLinha = (id: string, key: keyof Linha, value: string) => setLinhas(list => list.map(row => row.id === id ? { ...row, [key]: value } : row));
   function usarCatalogo() {
     const item = selecionados.find(i => i.codigo === codigo);
     if (!item) return;
-    if (perfil === 'trilha') {
+    if (item.perfil === 'trilha') {
       setDescricao(item.descricao);
       setValorServico(textoValor(item.centavos));
     } else {
-      const p = perfil === 'brunch' ? 'brunch' : 'balcao';
+      if (linhas.length >= 30) return;
+      const p = item.perfil;
       setLinhas(prev => [...prev, { ...gerarLinha(p), ...item, perfil: p, preco: textoValor(item.centavos) }]);
     }
-    setCodigo(''); setClassificacaoConferida(false);
+    setCodigo(''); setBusca(''); setClassificacaoConferida(false);
   }
   async function saveDraft() {
     if (busy || savingDraft) return;
     setSavingDraft(true); setErro(''); setDraftFeedback('');
     try {
-      const dados = { perfil, modelo, ambiente, linhas, descricao, valorServico, competencia, pagamento, referenciaVenda };
+      const dados = { perfil, modelo, ambiente, linhas: modelo === 'nfse' ? [] : linhas, descricao, valorServico, competencia, pagamento, referenciaVenda };
       const response = await request(draftLink ? `rascunhos/${draftLink.id}` : 'rascunhos', json({ dados, versao: draftLink?.versao }, draftLink ? 'PUT' : 'POST'));
       setDraftLink(await response.json());
       setDraftFeedback('Rascunho salvo. Os dados do cliente e do comprovante são preenchidos ao retomar.');
@@ -129,9 +134,10 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
     if (etapa !== 2) return;
     setBusy(true);
     try {
-      const itens = linhas.map(row => ({ ...row, centavos: centavos(row.preco), quantidade: Number(row.quantidade) }));
-      const payload = { perfil, modelo, ambiente, nome, documento, endereco, pagamento, vinculo, ieTipo, ie, competencia,
-        descricao, centavos: total, itens, referenciaVenda, vendaAvulsaConferida, classificacaoConferida, ...(draftLink ? { rascunho: draftLink } : {}) };
+      const itens = modelo === 'nfse' ? [] : linhas.map(row => ({ ...row, centavos: centavos(row.preco), quantidade: Number(row.quantidade) }));
+      const payload = { perfil, modelo, ambiente, nome: semTomador ? '' : nome, documento: semTomador ? '' : documento, endereco,
+        pagamento, vinculo, ieTipo, ie, competencia, ...(semTomador ? { tomadorNaoIdentificado: true } : {}),
+        descricao: modelo === 'nfse' ? descricao : '', centavos: total, itens, referenciaVenda, vendaAvulsaConferida, classificacaoConferida, ...(draftLink ? { rascunho: draftLink } : {}) };
       setPrevia(await (await request('emissao/previa', json(payload))).json());
       setEtapa(3);
     } catch (e) { setErro(mensagem(e)); }
@@ -171,14 +177,15 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         </div>
         <div className="fiscal-form-grid">
           <label>Ambiente<select value={ambiente} onChange={e => { setAmbiente(e.target.value as Ambiente); setVendaAvulsaConferida(false); }}><option value="homologacao">Homologação · sem valor fiscal</option><option value="producao">Produção · nota oficial</option></select></label>
-          <label>Modelo<select value={modelo} disabled={perfil === 'trilha'} onChange={e => setModelo(e.target.value as ModeloFiscal)}>
+          <label>Modelo<select value={modelo} disabled={perfil === 'trilha'} onChange={e => setModeloProduto(e.target.value === 'nfe' ? 'nfe' : 'nfce')}>
             {Object.entries(modelos).filter(([id]) => perfil === 'trilha' ? id === 'nfse' : id !== 'nfse').map(([id, nomeModelo]) => <option key={id} value={id}>{nomeModelo}</option>)}
           </select></label>
         </div>
+        {perfil !== 'trilha' && <p className="fiscal-help">Adicione brunch, bebidas e outros produtos na mesma nota. Ingressos da trilha são emitidos em NFS-e.</p>}
         {catalogo.length > 0 && <div className="fiscal-catalog">
           <label><span><FaSearch /> Buscar no catálogo CPlug</span><input type="search" placeholder="Nome ou código do item" value={busca} onChange={e => { setBusca(e.target.value); setCodigo(''); }} /></label>
           <label>Item do catálogo<select value={codigo} onChange={e => setCodigo(e.target.value)}><option value="">{selecionados.length ? `Selecione (${selecionados.length})` : 'Nenhum item encontrado'}</option>{selecionados.map(i => <option key={i.codigo} value={i.codigo}>{i.codigo} · {i.descricao}</option>)}</select></label>
-          <button type="button" onClick={usarCatalogo} disabled={!codigo}><FaPlus /> {perfil === 'trilha' ? 'Usar item' : 'Adicionar item'}</button>
+          <button type="button" onClick={usarCatalogo} disabled={!codigo || (perfil !== 'trilha' && linhas.length >= 30)}><FaPlus /> {perfil === 'trilha' ? 'Usar item' : 'Adicionar item'}</button>
         </div>}
         {catalogStatus === 'loading' && <p className="fiscal-help" role="status">Carregando catálogo…</p>}
         {catalogStatus === 'error' && <p role="alert" className="fiscal-help">Catálogo indisponível. Você ainda pode preencher a venda manualmente.</p>}
@@ -188,7 +195,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
           <label>Valor total (R$)<input required inputMode="decimal" value={valorServico} placeholder="0,00" onChange={e => setValorServico(e.target.value)} /></label>
         </div> : <>
           {linhas.map((row, i) => <fieldset className="fiscal-line" key={row.id}>
-            <legend>Item {i + 1}</legend>
+            <legend>Item {i + 1} · {row.perfil === 'brunch' ? 'Brunch' : 'Produto'}</legend>
             <div className="fiscal-line-fields">
               <label>Descrição<input required maxLength={120} value={row.descricao} onChange={e => setLinha(row.id, 'descricao', e.target.value)} /></label>
               <label>Qtd.<input type="number" required min={1} max={9999} step={1} value={row.quantidade} onChange={e => setLinha(row.id, 'quantidade', e.target.value)} /></label>
@@ -207,9 +214,22 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         </>}
       </>}
       {etapa === 2 && <>
+        {modelo === 'nfse' && <div className="fiscal-form-grid">
+          <label>Identificação do cliente<select value={semTomador ? 'nao_identificado' : 'identificado'}
+            onChange={e => {
+              const semIdentificacao = e.target.value === 'nao_identificado';
+              setTomadorNaoIdentificado(semIdentificacao);
+              if (semIdentificacao) { setNome(''); setDocumento(''); }
+            }}>
+            <option value="identificado">Identificado</option><option value="nao_identificado">Sem identificação</option>
+          </select></label>
+          {semTomador && <p className="fiscal-help">Use esta opção quando a operação permitir emitir a NFS-e sem identificar o cliente.</p>}
+        </div>}
         <div className="fiscal-form-grid">
-          <label>CPF ou CNPJ{modelo === 'nfce' && !exigirEndereco ? ' (opcional)' : ''}<input required={modelo !== 'nfce' || exigirEndereco} inputMode="numeric" maxLength={18} value={documento} autoComplete="off" onChange={e => setDocumento(e.target.value)} /></label>
-          <label>Nome ou razão social{modelo === 'nfce' && !exigirEndereco ? ' (opcional)' : ''}<input required={modelo !== 'nfce' || exigirEndereco} maxLength={modelo === 'nfse' ? 200 : 60} value={nome} onChange={e => setNome(e.target.value)} /></label>
+          {!semTomador && <>
+            <label>CPF ou CNPJ{modelo === 'nfce' && !exigirEndereco ? ' (opcional)' : ''}<input required={modelo !== 'nfce' || exigirEndereco} inputMode="numeric" maxLength={18} value={documento} autoComplete="off" onChange={e => setDocumento(e.target.value)} /></label>
+            <label>Nome ou razão social{modelo === 'nfce' && !exigirEndereco ? ' (opcional)' : ''}<input required={modelo !== 'nfce' || exigirEndereco} maxLength={modelo === 'nfse' ? 200 : 60} value={nome} onChange={e => setNome(e.target.value)} /></label>
+          </>}
           {ambiente === 'producao' && <label>Referência da venda<input required placeholder="Ex.: BALCAO-1045" maxLength={80} value={referenciaVenda} onChange={e => setReferenciaVenda(e.target.value)} /><small>Use o código do pedido ou da comanda. Evita emissão duplicada.</small></label>}
           {modelo === 'nfse' ? <label>Competência do serviço<input type="month" value={competencia} onChange={e => setCompetencia(e.target.value)} /></label>
             : <label>Forma de pagamento<select value={pagamento} onChange={e => setPagamento(e.target.value)}>{meios.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
@@ -229,9 +249,9 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
           <label className="fiscal-check"><input type="checkbox" checked={vinculo.integrado} onChange={e => setVinculo(v => ({ ...v, integrado: e.target.checked }))} /> Pagamento registrado em terminal integrado ao sistema</label>
         </fieldset>}
         {ambiente === 'producao' && <>
-          {((perfil === 'trilha' && !config?.trilha.aprovada) || (perfil === 'brunch' && !config?.brunch.aprovada)) &&
+          {((modelo === 'nfse' && !config?.trilha.aprovada) || (modelo !== 'nfse' && linhas.some(l => l.perfil === 'brunch') && !config?.brunch.aprovada)) &&
             <div className="fiscal-notice"><strong>Aprovação fiscal pendente</strong><p>Revise a regra com a contabilidade antes de emitir oficialmente.</p><button type="button" onClick={regras}>Abrir regras fiscais <FaArrowRight /></button></div>}
-          {linhas.some(l => l.perfil === 'balcao') && <label className="fiscal-check"><input type="checkbox" required checked={classificacaoConferida} onChange={e => setClassificacaoConferida(e.target.checked)} /> Conferi a classificação de todos os produtos da venda.</label>}
+          {modelo !== 'nfse' && linhas.some(l => l.perfil === 'balcao') && <label className="fiscal-check"><input type="checkbox" required checked={classificacaoConferida} onChange={e => setClassificacaoConferida(e.target.checked)} /> Conferi a classificação de todos os produtos da venda.</label>}
           <label className="fiscal-check"><input type="checkbox" required checked={vendaAvulsaConferida} onChange={e => setVendaAvulsaConferida(e.target.checked)} /> É uma venda de balcão. Nenhuma outra nota foi emitida para ela no Asaas, CPlug ou outro emissor.</label>
         </>}
       </>}

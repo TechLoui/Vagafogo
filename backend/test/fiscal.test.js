@@ -40,6 +40,9 @@ test('rascunho preserva somente dados operacionais e rejeita versão antiga', ()
   assert.throws(() => normalizarRascunho({ ...base, referenciaVenda: '4111-1111-1111-1111' }), /Remova números de cartão/);
   assert.throws(() => conferirVersaoRascunho({ versao: 2 }, 1), /O rascunho mudou/);
   assert.doesNotThrow(() => conferirVersaoRascunho({ versao: 2 }, 2));
+  assert.equal(saved.dados.linhas[0].perfil, 'brunch');
+  const mixed = normalizarRascunho({ ...base, linhas: [...base.linhas, { ...base.linhas[0], perfil: 'balcao' }] });
+  assert.deepEqual(mixed.dados.linhas.map(line => line.perfil), ['brunch', 'balcao']);
 });
 
 test('contador autorizado consulta a área fiscal mas não gerencia acessos', async () => {
@@ -102,6 +105,36 @@ test('trilha usa códigos de serviço e brunch nunca herda os códigos divergent
   assert.equal(nfse.payload.ambiente, 'homologacao');
   assert.deepEqual(nfse.payload.configuracao, { codigo_servico: '09.02.02', codigo_cnae: '7990200', codigo_nbs: '118053200' });
   assert.throws(() => lerPreferencias({ ...cfg, brunch: { ...cfg.brunch, cofins: '' } }), /PIS\/COFINS/);
+});
+
+test('uma NFC-e reúne brunch e produtos com tributação por item em pagamento único', () => {
+  const brunch = { ...item, perfil: 'brunch', descricao: 'Brunch', centavos: 12000, quantidade: 1 };
+  const agua = { ...item, perfil: 'balcao', descricao: 'Água', ncm: '22011000', cfop: '5405', cest: '0300100',
+    csosn: '500', pis: '04', cofins: '04', centavos: 650, quantidade: 2 };
+  const geleia = { ...item, perfil: 'balcao', descricao: 'Geleia', ncm: '20079910', cfop: '5102', centavos: 2400, quantidade: 1 };
+  const venda = { ...fonte, perfil: 'balcao', itens: [brunch, agua, geleia] };
+  const nota = montarDocumento(venda, cfg);
+  assert.equal(nota.centavos, 15700);
+  assert.deepEqual(nota.payload.pagamentos, [{ forma: 'dinheiro', valor: '157.00' }]);
+  assert.deepEqual(nota.payload.itens.map(i => [i.cfop, i.icms.CSOSN, i.pis.CST, i.cofins.CST, i.cest]), [
+    ['5101', '102', '99', '99', undefined], ['5405', '500', '04', '04', '0300100'], ['5102', '102', '99', '99', undefined],
+  ]);
+  assert.throws(() => montarDocumento({ ...venda, itens: [{ ...agua, cest: '' }] }, cfg), /CEST/);
+  assert.throws(() => montarDocumento({ ...venda, itens: [{ ...agua, cfop: '5102' }] }, cfg), /CFOP/);
+  assert.throws(() => montarDocumento(venda, configInicial), /configuração fiscal do brunch/);
+  assert.throws(() => montarDocumento({ ...venda, itens: [{ ...item, perfil: 'trilha' }] }, cfg), /NFS-e/);
+});
+
+test('NFS-e da trilha omite dados do tomador somente com escolha explícita', () => {
+  const base = { modelo: 'nfse', ambiente: 'producao', descricao: 'Visitação', centavos: 4000 };
+  assert.throws(() => montarDocumento(base, cfg), /sem identificação/);
+  const anonima = { ...base, tomadorNaoIdentificado: true };
+  const { payload } = montarDocumento(anonima, cfg);
+  assert.equal(payload.tomador_tipo, 'nao_identificado');
+  assert.ok(!Object.hasOwn(payload, 'tomador_doc') && !Object.hasOwn(payload, 'tomador_razao'));
+  assert.throws(() => montarDocumento({ ...anonima, nome: 'Comprador Teste' }, cfg), /Retire os dados/);
+  assert.throws(() => montarDocumento({ ...anonima, itens: [item] }, cfg), /mercadorias separada/);
+  assert.throws(() => montarDocumento(anonima, configInicial), /configuração fiscal de trilha/);
 });
 
 test('lê CSV de catálogo com cabeçalhos repetidos, valor com vírgula e descrição cotada', () => {

@@ -2,8 +2,8 @@ import { FaFileAlt, FaPrint, FaShieldAlt } from 'react-icons/fa';
 import { useRef } from 'react';
 
 const steps = [
-  ['Identifique a venda', 'Em Emissão manual, escolha produtos de balcão, brunch ou trilha. Busque o item no catálogo e ajuste a quantidade e o valor para o que foi cobrado.'],
-  ['Preencha os dados fiscais', 'Informe a referência da venda, o cliente e os campos exibidos pelo modelo. Para pagamentos eletrônicos, use a instituição e a autorização do comprovante.'],
+  ['Identifique a venda', 'Em Emissão manual, busque e adicione cada item no catálogo. Brunch, bebidas e outros produtos podem ficar na mesma nota. Ajuste as quantidades e os valores cobrados.'],
+  ['Preencha os dados fiscais', 'Informe a referência da venda e preencha a identificação do cliente conforme o modelo. Na NFS-e de trilha, selecione Sem identificação quando a operação permitir. Para pagamentos eletrônicos, use a instituição e a autorização do comprovante.'],
   ['Revise e confirme', 'Confira o tipo de nota, o ambiente, os itens e o total. Em produção, quem tem perfil de administrador fiscal pode confirmar a emissão oficial.'],
   ['Acompanhe e baixe', 'Em Acompanhamento, consulte o retorno do emissor. Com a nota autorizada, baixe PDF e XML. Para consultar outras NFS-e, abra Histórico de serviços.'],
 ];

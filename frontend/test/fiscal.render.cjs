@@ -37,7 +37,19 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     else assert.equal(options.method, undefined);
     if (route === 'previa') {
       const body = JSON.parse(options.body);
-      assert.equal(body.modelo, 'nfse'); assert.equal(body.ambiente, 'homologacao'); assert.equal(body.centavos, 4000);
+      assert.equal(body.ambiente, 'homologacao');
+      if (body.modelo === 'nfse') {
+        assert.equal(body.centavos, 4000);
+        assert.equal(body.tomadorNaoIdentificado, true);
+        assert.equal(body.documento, '');
+        assert.equal(body.nome, '');
+        assert.deepEqual(body.itens, []);
+      } else {
+        assert.equal(body.modelo, 'nfce');
+        assert.equal(body.centavos, 15700);
+        assert.deepEqual(body.itens.map(item => item.perfil), ['brunch', 'balcao', 'balcao']);
+      }
+      return Response.json({ token: 'previa-fixture', modelo: body.modelo, ambiente: body.ambiente, centavos: body.centavos });
     }
     if (route === 'confirmar') assert.deepEqual(JSON.parse(options.body), { token: 'previa-fixture', confirmado: true });
     const fixtures = {
@@ -45,7 +57,12 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
       certificado: { certificado: { definido: false, validade: null, dias_restantes: null, status: 'falta' } },
       prontidao: { prontidao: { pronto: false, itens: [{ id: 'a1', estado: 'falta', titulo: 'Certificado A1', detalhe: 'Envie o certificado.' }] } },
       notas: { notas: [{ nota_id: 12, nfse_numero: '00012', status: 'emitida', valor: '125.50', tomador_razao: 'Cliente de teste', competencia: '2026-12' }] },
-      catalogo: { itens: [] }, previa: { token: 'previa-fixture', modelo: 'nfse', ambiente: 'homologacao', centavos: 4000 },
+      catalogo: { itens: [
+        { codigo: '1', descricao: 'Brunch Adulto', perfil: 'brunch', centavos: 12000 },
+        { codigo: '2', descricao: 'Água', perfil: 'balcao', centavos: 650 },
+        { codigo: '3', descricao: 'Geleia', perfil: 'balcao', centavos: 2400 },
+        { codigo: '4', descricao: 'Trilha', perfil: 'trilha', centavos: 4000 },
+      ] },
       confirmar: { id: 'manual-fixture' }, pedidos: { operacoes: [], proximo: null },
     };
     return new Response(JSON.stringify(fixtures[route]), { headers: { 'Content-Type': 'application/json' } });
@@ -84,11 +101,31 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     await act(async () => view.root.findAllByType('input').find(i => i.props.inputMode === 'decimal').props.onChange({ target: { value: '40,00' } }));
     await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
     assert.match(text(), /CPF ou CNPJ/);
+    const identificacao = view.root.findAllByType('label').find(label => directText(label, 'Identificação do cliente'));
+    await act(async () => identificacao.findByType('select').props.onChange({ target: { value: 'nao_identificado' } }));
+    assert.doesNotMatch(text(), /CPF ou CNPJ/);
     await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
     assert.match(text(), /HOMOLOGAÇÃO · SEM VALOR FISCAL/);
     assert.ok(calls.every(url => !url.endsWith('/confirmar')));
     await act(async () => button('Enviar teste').props.onClick());
     assert.ok(calls.some(url => url.endsWith('/confirmar')));
     assert.match(text(), /Acompanhamento/);
+    await act(async () => button('Visão geral').props.onClick());
+    const fichaBrunch = view.root.findAllByType('button').find(b => b.props.className === 'fiscal-portal-sale' && b.findAllByType('strong').some(s => s.children.includes('Brunch')));
+    await act(async () => fichaBrunch.props.onClick());
+    const catalogSelect = () => view.root.findAllByType('label').find(label => directText(label, 'Item do catálogo')).findByType('select');
+    assert.deepEqual(catalogSelect().findAllByType('option').map(option => option.props.value), ['', '1', '2', '3']);
+    for (const code of ['1', '2', '3']) {
+      await act(async () => catalogSelect().props.onChange({ target: { value: code } }));
+      await act(async () => button('Adicionar item').props.onClick());
+    }
+    const produtos = view.root.findAllByType('button').find(b => b.props['aria-pressed'] === false && b.findAllByType('strong').some(s => s.children.includes('Produtos de balcão')));
+    await act(async () => produtos.props.onClick());
+    const quantidades = view.root.findAllByType('input').filter(i => i.props.type === 'number');
+    assert.equal(quantidades.length, 3);
+    await act(async () => quantidades[1].props.onChange({ target: { value: '2' } }));
+    await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+    await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+    assert.match(text(), /R\$\s*157,00/);
   } finally { if (view) await act(async () => view.unmount()); global.fetch = previous; global.IS_REACT_ACT_ENVIRONMENT = previousAct; global.document = previousDocument; URL.createObjectURL = previousBlobUrl; }
 });

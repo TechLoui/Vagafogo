@@ -34,13 +34,15 @@ export function documentoValido(doc: string) {
   });
 }
 
-export function produtoFiscal(raw: Record<string, unknown>): Produto {
+export function produtoFiscal(raw: Record<string, unknown>, aceitarSubstituicao = false): Produto {
   const item = { ncm: digits(raw.ncm), cfop: digits(raw.cfop), csosn: digits(raw.csosn), origem: str(raw.origem, 2),
     pis: digits(raw.pis), cofins: digits(raw.cofins), cest: digits(raw.cest) };
-  if (!/^\d{8}$/.test(item.ncm) || !/^5\d{3}$/.test(item.cfop) || item.csosn !== '102' || !/^[0-8]$/.test(item.origem)
-    || !/^(?:07|08|09|49|99)$/.test(item.pis) || !/^(?:07|08|09|49|99)$/.test(item.cofins)
-    || (item.cest !== '' && !/^\d{7}$/.test(item.cest))) {
-    fail('Revise NCM, CFOP interno, origem, CSOSN 102, CST de PIS/COFINS e CEST do item. Outros enquadramentos precisam do emissor fiscal.');
+  const substituicao = aceitarSubstituicao && item.csosn === '500' && item.cfop === '5405' && /^\d{7}$/.test(item.cest);
+  const vendaNormal = item.csosn === '102' && /^5\d{3}$/.test(item.cfop) && item.cfop !== '5405';
+  const cst = aceitarSubstituicao ? /^(?:04|07|08|09|49|99)$/ : /^(?:07|08|09|49|99)$/;
+  if (!/^\d{8}$/.test(item.ncm) || !(vendaNormal || substituicao) || !/^[0-8]$/.test(item.origem)
+    || !cst.test(item.pis) || !cst.test(item.cofins) || (item.cest !== '' && !/^\d{7}$/.test(item.cest))) {
+    fail('Revise NCM, CFOP interno, origem, CSOSN, CST de PIS/COFINS e CEST. No balcão, CSOSN 500 exige CFOP 5.405 e CEST.');
   }
   return item;
 }
@@ -80,11 +82,17 @@ export function montarDocumento(raw: Record<string, unknown>, config: Preferenci
   if (modelo === 'nfse') {
     const centavos = amount(raw.centavos), discriminacao = str(raw.descricao, 2000);
     const competencia = str(raw.competencia, 7);
-    if (!centavos || !discriminacao || !doc || !nome) fail('Preencha o CPF/CNPJ, nome, descrição e total do serviço.');
+    const semTomador = raw.tomadorNaoIdentificado === true;
+    if (Array.isArray(raw.itens) && raw.itens.length) fail('Emita brunch e produtos de balcão em uma nota de mercadorias separada.');
+    if (!centavos || discriminacao.length < 3) fail('Informe a descrição e o total do serviço.');
+    if (semTomador ? (doc || nome) : (!doc || !nome)) {
+      fail(semTomador ? 'Retire os dados do cliente para emitir sem identificação.' : 'Informe o CPF/CNPJ e o nome ou selecione a opção sem identificação.');
+    }
     if (competencia && !/^\d{4}-(0[1-9]|1[0-2])$/.test(competencia)) fail('Informe a competência no formato ano e mês.');
     if (ambiente === 'producao' && !config.trilha.aprovada) fail('Aprove a configuração fiscal de trilha com a contabilidade antes de emitir em produção.');
     return { modelo, ambiente, centavos, payload: {
-      ambiente, valor: decimal(centavos), discriminacao, tomador_doc: doc, tomador_razao: nome,
+      ambiente, valor: decimal(centavos), discriminacao,
+      ...(semTomador ? { tomador_tipo: 'nao_identificado' } : { tomador_doc: doc, tomador_razao: nome }),
       ...(competencia ? { competencia_fiscal: competencia } : {}),
       ...(config.trilha.configuracaoId ? { configuracao_id: config.trilha.configuracaoId } : {}),
       configuracao: { codigo_servico: config.trilha.servico, codigo_cnae: config.trilha.cnae, codigo_nbs: config.trilha.nbs },
@@ -97,10 +105,11 @@ export function montarDocumento(raw: Record<string, unknown>, config: Preferenci
     const descricao = str(item.descricao), codigo = str(item.codigo, 60), unidade = str(item.unidade, 6) || 'UN';
     const quantidade = Number(item.quantidade), preco = amount(item.centavos);
     if (!descricao || !Number.isSafeInteger(quantidade) || quantidade < 1 || quantidade > 9999 || !preco) fail('Confira a descrição, a quantidade e o preço dos itens.');
+    if (item.perfil !== undefined && item.perfil !== 'brunch' && item.perfil !== 'balcao') fail('Use a NFS-e para emitir a trilha separadamente.');
     const brunch = item.perfil === 'brunch';
     if (ambiente === 'producao' && brunch && !config.brunch.aprovada) fail('Aprove a configuração fiscal do brunch com a contabilidade.');
     if (ambiente === 'producao' && !brunch && raw.classificacaoConferida !== true) fail('Confirme a classificação fiscal dos produtos desta venda.');
-    const trib = produtoFiscal(brunch ? config.brunch : item);
+    const trib = produtoFiscal(brunch ? config.brunch : item, !brunch);
     centavos += quantidade * preco;
     if (centavos > 1000000000) fail('Total acima do limite do painel.');
     return { ...(codigo ? { codigo } : {}), descricao, ncm: trib.ncm, cfop: trib.cfop,

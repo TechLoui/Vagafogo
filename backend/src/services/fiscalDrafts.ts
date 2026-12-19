@@ -41,6 +41,7 @@ export function normalizarRascunho(raw: unknown) {
     if (quantidade && !/^[1-9]\d{0,3}$/.test(quantidade)) throw new FiscalError('Confira a quantidade dos produtos.');
     centavos += unit.centavos * Number(quantidade);
     return {
+      perfil: line.perfil === 'brunch' || line.perfil === 'balcao' ? line.perfil : perfil,
       codigo: fiscalText(line.codigo, 40), descricao: fiscalText(line.descricao, 120), preco: unit.text, quantidade,
       unidade: str(line.unidade, 6), ncm: str(line.ncm, 8), cfop: str(line.cfop, 4), csosn: str(line.csosn, 3),
       origem: str(line.origem, 1), pis: str(line.pis, 2), cofins: str(line.cofins, 2), cest: str(line.cest, 7),
