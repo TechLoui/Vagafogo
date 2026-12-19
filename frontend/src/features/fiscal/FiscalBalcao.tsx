@@ -45,13 +45,15 @@ const etapasEmissao = [
   { label: 'Revisão', title: 'Revisão da nota', icon: 'review', caption: 'Confira antes de emitir', detalhe: 'Confira os itens, o total e o ambiente antes de enviar.' },
 ] as const;
 
-export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial = 'balcao', draft, draftEnabled, podeEmitirOficial = true }:
-  { request: FiscalRequest; acompanhar: (filtro?: string) => void; regras: () => void; saldo: number | null; perfilInicial?: Perfil; draft?: Draft; draftEnabled?: boolean; podeEmitirOficial?: boolean }) {
+export type CorrecaoFiscal = { referenciaVenda: string; modelo: ModeloFiscal; centavos: number; motivo?: string };
+
+export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial = 'balcao', draft, correcao, draftEnabled, podeEmitirOficial = true }:
+  { request: FiscalRequest; acompanhar: (filtro?: string) => void; regras: () => void; saldo: number | null; perfilInicial?: Perfil; draft?: Draft; correcao?: CorrecaoFiscal; draftEnabled?: boolean; podeEmitirOficial?: boolean }) {
   const initial = draft?.dados;
   const [perfil, setPerfil] = useState<Perfil>(initial?.perfil ?? perfilInicial);
-  const [modeloProduto, setModeloProduto] = useState<'nfce' | 'nfe'>(initial?.modelo === 'nfe' ? 'nfe' : 'nfce');
+  const [modeloProduto, setModeloProduto] = useState<'nfce' | 'nfe'>((correcao?.modelo ?? initial?.modelo) === 'nfe' ? 'nfe' : 'nfce');
   const modelo = perfil === 'trilha' ? 'nfse' : modeloProduto;
-  const [ambiente, setAmbiente] = useState<Ambiente>(initial?.ambiente ?? 'homologacao');
+  const [ambiente, setAmbiente] = useState<Ambiente>(correcao ? 'producao' : initial?.ambiente ?? 'homologacao');
   const [etapa, setEtapa] = useState(1);
   const [catalogo, setCatalogo] = useState<Catalogo[]>([]);
   const [config, setConfig] = useState<Regras | null>(null);
@@ -68,7 +70,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
   const [pagamento, setPagamento] = useState(initial?.pagamento ?? 'dinheiro');
   const [vinculo, setVinculo] = useState({ cnpj: '', autorizacao: '', integrado: false });
   const [endereco, setEndereco] = useState({ logradouro: '', numero: '', bairro: '', municipio: '', codigo_municipio: '', cep: '', uf: 'GO' });
-  const [referenciaVenda, setReferenciaVenda] = useState(initial?.referenciaVenda ?? '');
+  const [referenciaVenda, setReferenciaVenda] = useState(correcao?.referenciaVenda ?? initial?.referenciaVenda ?? '');
   const [vendaAvulsaConferida, setVendaAvulsaConferida] = useState(false);
   const [classificacaoConferida, setClassificacaoConferida] = useState(false);
   const [previa, setPrevia] = useState<Previa | null>(null);
@@ -185,6 +187,11 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
       <div className="fiscal-section-title"><FiscalIcon icon={step.icon} /><div><h2 ref={wizardHeading} tabIndex={-1}>{step.title}</h2><p>{step.detalhe}</p></div></div>
     </div>
     <FiscalSteps steps={etapasEmissao} current={etapa - 1} label="Etapas da emissão" />
+    {correcao && <div className="fiscal-notice">
+      <strong>Corrigir nota · {correcao.referenciaVenda}</strong>
+      <p>Valor da tentativa anterior {dinheiro(correcao.centavos)}. Use os dados da venda para preencher e revisar a correção.</p>
+      {correcao.motivo && <p>{correcao.motivo}</p>}
+    </div>}
     {saldo === 0 && <p className="fiscal-notice">O Notas Dev está sem créditos. Você pode preparar a nota e testar em homologação, conforme o cadastro do modelo. <a href="https://notas.dev/app/pagamentos" target="_blank" rel="noopener noreferrer">Ver créditos ↗</a></p>}
     {erro && <p role="alert" className="fiscal-alert">{erro}</p>}
     {draftFeedback && <p role="status" className="fiscal-success">{draftFeedback}</p>}
@@ -193,7 +200,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         <fieldset className="fiscal-stage-block">
           <legend><FiscalGlyph art="basket" /> Tipo de venda</legend>
         <div className="fiscal-choice-row" aria-label="Tipo de venda">
-          {fiscalProfiles.map(({ id, title, description, icon }) => (
+          {fiscalProfiles.filter(({ id }) => !correcao || (id === 'trilha') === (correcao.modelo === 'nfse')).map(({ id, title, description, icon }) => (
             <button key={id} type="button" aria-pressed={perfil === id} onClick={() => selecionarPerfil(id)}>
               <img src={icon} alt="" width="42" height="42" /><span><strong>{title}</strong><small>{description}</small></span>
             </button>
@@ -204,8 +211,8 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         <fieldset className="fiscal-stage-block">
           <legend><FiscalGlyph art="settings" /> Ambiente e documento</legend>
         <div className="fiscal-form-grid">
-          <label>Ambiente<select value={ambiente} onChange={e => { setAmbiente(e.target.value as Ambiente); setVendaAvulsaConferida(false); }}><option value="homologacao">Homologação · sem valor fiscal</option><option value="producao">Produção · nota oficial</option></select></label>
-          <label>Modelo<select value={modelo} disabled={perfil === 'trilha'} onChange={e => setModeloProduto(e.target.value === 'nfe' ? 'nfe' : 'nfce')}>
+          <label>Ambiente<select value={ambiente} disabled={!!correcao} onChange={e => { setAmbiente(e.target.value as Ambiente); setVendaAvulsaConferida(false); }}><option value="homologacao">Homologação · sem valor fiscal</option><option value="producao">Produção · nota oficial</option></select></label>
+          <label>Modelo<select value={modelo} disabled={perfil === 'trilha' || !!correcao} onChange={e => setModeloProduto(e.target.value === 'nfe' ? 'nfe' : 'nfce')}>
             {Object.entries(modelos).filter(([id]) => perfil === 'trilha' ? id === 'nfse' : id !== 'nfse').map(([id, nomeModelo]) => <option key={id} value={id}>{nomeModelo}</option>)}
           </select></label>
         </div>
@@ -270,7 +277,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
           <legend><FiscalGlyph art="payment" /> {modelo === 'nfse' ? 'Dados do serviço' : 'Venda e pagamento'}</legend>
         <div className="fiscal-form-grid">
           {ambiente === 'producao' && <div className="fiscal-sale-reference">
-            <label>Referência da venda<input required placeholder="Ex.: BALCAO-1045" maxLength={80} value={referenciaVenda} onChange={e => setReferenciaVenda(e.target.value)} />
+            <label>Referência da venda<input required readOnly={!!correcao} placeholder="Ex.: BALCAO-1045" maxLength={80} value={referenciaVenda} onChange={e => setReferenciaVenda(e.target.value)} />
               <small>Use o número do pedido ou da comanda. Se for corrigir uma nota rejeitada, mantenha a referência original.</small></label>
             {!referenciaVenda.trim() && <button type="button" onClick={() => {
               setReferenciaVenda(`BALCAO-${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()}`);

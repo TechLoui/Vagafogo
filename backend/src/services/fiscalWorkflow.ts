@@ -348,30 +348,87 @@ export async function listarOperacoes(antes: number) {
   return { operacoes: result.slice(0, 30).map(operacaoPublica), proximo: result.length > 30 ? result[29].get('criadoEm') : null };
 }
 
-export async function consultarResumoFiscal(dias: 7 | 30, agora = Date.now()) {
+export type GrupoResumoFiscal = 'autorizadas' | 'emProcessamento' | 'revisar';
+
+function grupoResumoFiscal(estado: string): GrupoResumoFiscal | undefined {
+  if (estado === 'autorizada') return 'autorizadas';
+  if (['pronto', 'enviando', 'pendente'].includes(estado)) return 'emProcessamento';
+  if (['rejeitada', 'falhou', 'denegada', 'incerto', 'falha_emissor'].includes(estado)) return 'revisar';
+}
+
+async function operacoesNoPeriodo(dias: 7 | 30, agora: number, campos: string[] = []) {
   const janela = 86_400_000;
   const hoje = Date.parse(diaDaAgendaFiscal(new Date(agora)));
   const calendario = Array.from({ length: dias }, (_, indice) => new Date(hoje - (dias - 1 - indice) * janela).toISOString().slice(0, 10));
   const inicio = Date.parse(`${calendario[0]}T00:00:00-03:00`);
   const limite = 3000;
-  const operacoes = await dbFiscal().collection(FILA).where('criadoEm', '>=', inicio).orderBy('criadoEm', 'desc')
-    .select('criadoEm', 'ambiente', 'estado', 'modelo', 'centavos').limit(limite + 1).get();
+  const db = dbFiscal();
+  const snapshot = await db.collection(FILA).where('criadoEm', '>=', inicio).orderBy('criadoEm', 'desc')
+    .select('criadoEm', 'ambiente', 'estado', 'modelo', 'centavos', ...campos).limit(limite + 1).get();
+  const operacoes = snapshot.docs.slice(0, limite).filter(nota => {
+    const { criadoEm, ambiente } = nota.data() as Operacao;
+    return ambiente === 'producao' && Number.isFinite(criadoEm) && criadoEm >= inicio && criadoEm <= agora;
+  });
+  return { db, calendario, operacoes, parcial: snapshot.size > limite };
+}
+
+function valorAutorizado(centavos: number) {
+  return Number.isSafeInteger(centavos) && centavos > 0 ? centavos : 0;
+}
+
+export async function consultarResumoFiscal(dias: 7 | 30, agora = Date.now()) {
+  const { calendario, operacoes, parcial } = await operacoesNoPeriodo(dias, agora);
   const diario = new Map(calendario.map(data => [data, { data, autorizadas: 0, emProcessamento: 0, revisar: 0 }]));
   const modelos = { nfce: 0, nfe: 0, nfse: 0 };
   let centavosAutorizados = 0;
-  for (const nota of operacoes.docs.slice(0, limite)) {
+  for (const nota of operacoes) {
     const doc = nota.data() as Operacao;
-    if (doc.ambiente !== 'producao' || !Number.isFinite(doc.criadoEm) || doc.criadoEm > agora) continue;
     const dia = diario.get(diaDaAgendaFiscal(new Date(doc.criadoEm)));
-    if (!dia) continue;
-    if (doc.estado === 'autorizada') {
-      dia.autorizadas++;
+    const grupo = grupoResumoFiscal(doc.estado);
+    if (!dia || !grupo) continue;
+    dia[grupo]++;
+    if (grupo === 'autorizadas') {
       if (doc.modelo && Object.prototype.hasOwnProperty.call(modelos, doc.modelo)) modelos[doc.modelo]++;
-      if (Number.isSafeInteger(doc.centavos) && doc.centavos > 0) centavosAutorizados += doc.centavos;
-    } else if (['pronto', 'enviando', 'pendente'].includes(doc.estado)) dia.emProcessamento++;
-    else if (['rejeitada', 'falhou', 'denegada', 'incerto', 'falha_emissor'].includes(doc.estado)) dia.revisar++;
+      centavosAutorizados += valorAutorizado(doc.centavos);
+    }
   }
-  return { serie: [...diario.values()], modelos, centavosAutorizados, parcial: operacoes.size > limite };
+  return { serie: [...diario.values()], modelos, centavosAutorizados, parcial };
+}
+
+export async function listarOperacoesResumoFiscal(dias: 7 | 30, grupo: GrupoResumoFiscal, pagina: number, agora = Date.now()) {
+  const { db, operacoes, parcial } = await operacoesNoPeriodo(dias, agora,
+    ['atualizadoEm', 'notaId', 'referenciaVenda', 'motivo', 'reservaId', 'pagamentoId', 'lease']);
+  const filtradas = operacoes.filter(nota => grupoResumoFiscal(nota.get('estado')) === grupo);
+  const limite = 15;
+  const paginaAtual = Math.min(pagina, Math.max(0, Math.ceil(filtradas.length / limite) - 1));
+  const notas = filtradas.slice(paginaAtual * limite, (paginaAtual + 1) * limite);
+  const reservas = [...new Set(notas.flatMap(nota => {
+    const d = nota.data() as Operacao;
+    return d.reservaId && d.pagamentoId && podeCorrigirPresencaReserva(d, d.reservaId, d.pagamentoId, d.centavos) ? [d.reservaId] : [];
+  }))];
+  const agendadas = new Map<string, FirebaseFirestore.DocumentData>();
+  if (reservas.length) {
+    const dados = await db.getAll(
+      ...reservas.map(id => db.collection('_fiscal_reservas').doc(id)),
+      ...reservas.map(id => db.collection('reservas').doc(id)),
+      { fieldMask: ['estado', 'pagamentoId', 'agendadaPara', 'operacoes', 'status'] },
+    );
+    reservas.forEach((id, indice) => {
+      const job = dados[indice].data();
+      if (dados[indice + reservas.length].get('status') === 'pago' &&
+        job?.estado === 'programada' && Number.isFinite(job.agendadaPara)) agendadas.set(id, job);
+    });
+  }
+  const itens = notas.map(nota => {
+    const item = operacaoPublica(nota);
+    if (!item.reservaId) return item;
+    const agenda = agendadas.get(item.reservaId);
+    if (!agenda?.operacoes?.includes(item.id) ||
+      !podeCorrigirPresencaReserva(nota.data(), item.reservaId, agenda.pagamentoId, item.centavos)) return item;
+    return { ...item, reenvioAgendadoPara: agenda.agendadaPara };
+  });
+  const centavos = grupo === 'autorizadas' ? filtradas.reduce((total, nota) => total + valorAutorizado(nota.get('centavos')), 0) : 0;
+  return { operacoes: itens, total: filtradas.length, pagina: paginaAtual, limite, centavos, parcial };
 }
 
 export async function verificarOperacao(id: string) {

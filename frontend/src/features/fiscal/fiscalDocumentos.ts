@@ -8,6 +8,8 @@ export type OperacaoFiscal = {
   ambiente: string;
   notaId?: string;
   referenciaVenda?: string;
+  reservaId?: string;
+  reenvioAgendadoPara?: number;
   motivo?: string;
   atualizadoEm: number;
 };

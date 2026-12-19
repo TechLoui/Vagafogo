@@ -19,6 +19,7 @@ test('rotas fiscais negam acesso sem autenticação, inclusive documentos', asyn
       ['POST','emissao/previa'], ['POST','emissao/confirmar'], ['PUT','emissao/configuracao'], ['PUT','emissao/catalogo'], ['POST','emissao/pedidos/manual-123/verificar'],
       ['GET', 'emissao/caixa-teste/exemplo'], ['POST', 'emissao/caixa-teste/previa'], ['POST', 'emissao/caixa-teste/confirmar'],
       ['GET', 'emissao/resumo?dias=7'],
+      ['GET', 'emissao/resumo/operacoes?dias=7&grupo=revisar'],
     ]) {
       const response = await fetch(`http://127.0.0.1:${server.address().port}/crm/fiscal/${path}`, { method });
       assert.equal(response.status, 401, path);
@@ -50,6 +51,45 @@ test('resumo fiscal agrega o período de Brasília e omite homologação e dados
   assert.deepEqual(resumo.modelos, { nfce: 1, nfe: 0, nfse: 1 });
   assert.equal(resumo.centavosAutorizados, 16000);
   assert.doesNotMatch(JSON.stringify(resumo), /privado/);
+});
+
+test('detalhes do resumo mantêm os totais do período e identificam apenas o reenvio agendado da reserva paga', async t => {
+  const { listarOperacoesResumoFiscal } = require('../dist/services/fiscalWorkflow');
+  const agora = Date.parse('2026-12-19T15:00:00Z');
+  const agendadaPara = Date.parse('2026-12-22T14:00:00Z');
+  const registro = { criadoEm: agora, ambiente: 'producao', modelo: 'nfce', centavos: 17368, doc: 'dados privados' };
+  const reservado = { ...registro, estado: 'rejeitada', motivo: 'Rejeição 717', reservaId: 'reserva', pagamentoId: 'pagamento-privado' };
+  const docs = [
+    { ...reservado, id: 'notificada' },
+    { ...reservado, id: 'nao-agendada' },
+    { ...reservado, id: 'testada', ambiente: 'homologacao' },
+    ...Array.from({ length: 17 }, (_, i) => ({ ...registro, id: `autorizada-${i}`, estado: 'autorizada' })),
+  ].map(data => ({ id: data.id, data: () => data, get: campo => data[campo] }));
+  const query = {
+    where() { return this; }, orderBy() { return this; }, limit() { return this; },
+    select(...campos) { assert.ok(!campos.includes('doc')); return this; },
+    async get() { return { size: docs.length, docs }; },
+  };
+  let status = 'pago';
+  t.mock.method(firebaseAdmin, 'obterFirestoreAdmin', () => ({
+    collection: nome => nome === '_fiscal_operacoes' ? query : { doc: id => `${nome}/${id}` },
+    async getAll(fila, reserva) {
+      assert.deepEqual([fila, reserva], ['_fiscal_reservas/reserva', 'reservas/reserva']);
+      return [{ data: () => ({ estado: 'programada', agendadaPara, pagamentoId: 'pagamento-privado', operacoes: ['notificada'] }) },
+        { get: () => status }];
+    },
+  }));
+  const pendencias = await listarOperacoesResumoFiscal(7, 'revisar', 0, agora);
+  assert.equal(pendencias.total, 2);
+  assert.deepEqual(pendencias.operacoes.map(op => op.reenvioAgendadoPara), [agendadaPara, undefined]);
+  assert.doesNotMatch(JSON.stringify(pendencias), /privado/);
+  status = 'cancelado';
+  const cancelada = await listarOperacoesResumoFiscal(7, 'revisar', 0, agora);
+  assert.ok(cancelada.operacoes.every(op => op.reenvioAgendadoPara === undefined));
+  const autorizadas = await listarOperacoesResumoFiscal(7, 'autorizadas', 1, agora);
+  assert.equal(autorizadas.total, 17);
+  assert.equal(autorizadas.centavos, 17 * 17368);
+  assert.equal(autorizadas.operacoes.length, 2);
 });
 
 const trib = { ncm: '21069090', cfop: '5101', csosn: '102', origem: '0', pis: '99', cofins: '99', cest: '' };

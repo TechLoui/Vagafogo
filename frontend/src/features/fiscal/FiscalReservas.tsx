@@ -66,10 +66,10 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
   </details>;
 }
 
-export function FiscalReservas({ request, podeRevisar, refresh }: { request: FiscalRequest; podeRevisar: boolean; refresh: number }) {
+export function FiscalReservas({ request, podeRevisar, refresh, buscaInicial = '' }: { request: FiscalRequest; podeRevisar: boolean; refresh: number; buscaInicial?: string }) {
   const [reservas, setReservas] = useState<ReservaFiscal[]>([]);
-  const [busca, setBusca] = useState('');
-  const [filtro, setFiltro] = useState('');
+  const [busca, setBusca] = useState(buscaInicial);
+  const [filtro, setFiltro] = useState(buscaInicial);
   const [offset, setOffset] = useState(0);
   const [proximo, setProximo] = useState<number | null>(null);
   const [versao, setVersao] = useState(0);

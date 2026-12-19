@@ -97,10 +97,12 @@ export function FiscalAcompanhamento({ request, buscaInicial = '' }: { request: 
         <div className="fiscal-row-title"><FiscalIcon icon="sale" tone="blue" /><div><strong>{p.referenciaVenda || 'Emissão de teste'} · {modelos[p.modelo] || 'Nota'}</strong>
           <small>{p.ambiente === 'producao' ? 'Produção' : 'Homologação'} · {new Date(p.atualizadoEm).toLocaleString('pt-BR')} {p.notaId ? `· Documento ${p.notaId}` : ''}</small>
           {p.motivo && <p>{p.motivo}</p>}
-          {['falhou', 'rejeitada'].includes(p.estado) && p.referenciaVenda && <small>Corrija os dados e use a mesma referência em Nova nota de balcão.</small>}</div></div>
+          {['falhou', 'rejeitada'].includes(p.estado) && p.referenciaVenda && <small>{p.reservaId
+            ? 'Confira a situação em Notas das reservas.'
+            : 'Corrija os dados e use a mesma referência em Nova nota de balcão.'}</small>}</div></div>
         <div><strong>{money(p.centavos / 100)}</strong>{state(p.estado)}</div>
         <div className="fiscal-docs">{p.notaId && p.modelo && ['autorizada','cancelada'].includes(p.estado) && docs(p.modelo, p.notaId)}
-          {(p.notaId || p.estado === 'incerto') && <button type="button" disabled={!!acao} onClick={() => void verificar(p.id)}><FiscalGlyph art="refresh" /> Verificar</button>}
+          {(p.notaId || p.estado === 'incerto') && !(p.reservaId && p.estado === 'rejeitada') && <button type="button" disabled={!!acao} onClick={() => void verificar(p.id)}><FiscalGlyph art="refresh" /> Verificar</button>}
         </div>
       </section>)}</div> : <div className="fiscal-empty"><FiscalGlyph art="documents" /><h3>Nenhuma emissão nesta consulta</h3><p>As notas enviadas pelo painel aparecem aqui.</p></div>
     ) : (

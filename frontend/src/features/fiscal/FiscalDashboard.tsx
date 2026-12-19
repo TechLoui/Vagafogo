@@ -3,6 +3,8 @@ import type { FiscalRequest } from './FiscalBalcao';
 import { FiscalGlyph, type FiscalArt } from './FiscalGlyph';
 import { FiscalHeading } from './FiscalHeading';
 import type { FiscalSection } from './FiscalPortalLayout';
+import { FiscalIndicador, indicadores, type GrupoIndicador } from './FiscalIndicador';
+import type { OperacaoFiscal } from './fiscalDocumentos';
 import './fiscalDashboard.css';
 
 type Dia = { data: string; autorizadas: number; emProcessamento: number; revisar: number };
@@ -19,17 +21,19 @@ const atalhos: { secao: FiscalSection; titulo: string; detalhe: string; icon: Fi
 ];
 const modelos = [{ id: 'nfce', label: 'NFC-e', title: 'Consumidor' }, { id: 'nfse', label: 'NFS-e', title: 'Serviço' }, { id: 'nfe', label: 'NF-e', title: 'Nota completa' }] as const;
 
-export function FiscalDashboard({ request, expanded, reload, navigate }: {
+export function FiscalDashboard({ request, expanded, reload, dias, setDias, navigate, abrirReserva, corrigirNota }: {
   request: FiscalRequest; expanded: boolean; reload: number; navigate: (section: FiscalSection) => void;
+  dias: 7 | 30; setDias: (dias: 7 | 30) => void; abrirReserva: (id: string) => void;
+  corrigirNota?: (nota: OperacaoFiscal) => void;
 }) {
-  const [dias, setDias] = useState<7 | 30>(7);
   const [resumo, setResumo] = useState<Resumo>();
   const [erro, setErro] = useState('');
   const [recarga, setRecarga] = useState(0);
+  const [indicador, setIndicador] = useState<GrupoIndicador>();
 
   useEffect(() => {
     const fetchSignal = new AbortController();
-    setErro(''); setResumo(undefined);
+    setErro('');
     void (async () => {
       try {
         const dados = await (await request(`emissao/resumo?dias=${dias}`, { signal: fetchSignal.signal })).json() as Resumo;
@@ -44,11 +48,6 @@ export function FiscalDashboard({ request, expanded, reload, navigate }: {
     return () => fetchSignal.abort();
   }, [request, dias, reload, recarga]);
 
-  const metricas: { key: keyof Omit<Dia, 'data'>; label: string; icon: FiscalArt }[] = [
-    { key: 'autorizadas', label: 'Autorizadas', icon: 'approved' },
-    { key: 'emProcessamento', label: 'Em processamento', icon: 'pending' },
-    { key: 'revisar', label: 'Precisam de atenção', icon: 'alert' },
-  ];
   const maiorDia = Math.max(1, ...(resumo?.serie.map(dia => dia.autorizadas) ?? []));
   const totalModelos = resumo ? Object.values(resumo.modelos).reduce((total, valor) => total + valor, 0) : 0;
 
@@ -66,18 +65,27 @@ export function FiscalDashboard({ request, expanded, reload, navigate }: {
     </section>
     <section aria-labelledby="fiscal-dashboard-title" aria-busy={!resumo && !erro}>
       <FiscalHeading icon="chart" title="Emissões do painel" id="fiscal-dashboard-title" detail="Documentos de produção registrados no período."
-        actions={<label className="fiscal-dashboard-period">Período<select value={dias} onChange={event => setDias(event.target.value === '30' ? 30 : 7)}>
+        actions={<label className="fiscal-dashboard-period">Período<select value={dias} onChange={event => {
+          setResumo(undefined);
+          setDias(event.target.value === '30' ? 30 : 7);
+        }}>
           <option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option>
         </select></label>} />
       {erro ? <div className="fiscal-box fiscal-dashboard-state" role="alert"><FiscalGlyph art="alert" /><p>{erro}</p><button type="button" onClick={() => setRecarga(value => value + 1)}>Tentar novamente</button></div>
         : !resumo ? <p className="fiscal-dashboard-loading" role="status">Consultando as emissões…</p> : <>
           {resumo.parcial && <p className="fiscal-notice">Exibindo até as 3.000 operações mais recentes no período.</p>}
-          <dl className="fiscal-dashboard-metrics">
-            {metricas.map(({ key, label, icon }) => <div key={key} data-kind={key}><FiscalGlyph art={icon} />
-              <dt>{label}</dt><dd>{inteiro.format(resumo.serie.reduce((total, dia) => total + dia[key], 0))}</dd>
-            </div>)}
-            <div data-kind="valor"><FiscalGlyph art="credits" /><dt>Valor autorizado</dt><dd>{moeda.format(resumo.centavosAutorizados / 100)}</dd></div>
-          </dl>
+          <div className="fiscal-dashboard-metrics" role="group" aria-label="Indicadores das emissões">
+            {(Object.keys(indicadores) as GrupoIndicador[]).map(key => {
+              const { label, icon, acao } = indicadores[key];
+              const valor = key === 'valor' ? resumo.centavosAutorizados : resumo.serie.reduce((total, dia) => total + dia[key], 0);
+              return <button key={key} type="button" data-kind={key} data-alerta={key === 'revisar' && valor > 0}
+                aria-haspopup="dialog" onClick={() => setIndicador(key)}>
+                <span className="fiscal-metric-label">{label}</span><FiscalGlyph art={icon} className="fiscal-metric-art" />
+                <strong>{key === 'valor' ? moeda.format(valor / 100) : inteiro.format(valor)}</strong>
+                <span className="fiscal-metric-action">{acao}<FiscalGlyph art="forward" /></span>
+              </button>;
+            })}
+          </div>
           <div className="fiscal-dashboard-charts">
             <article className="fiscal-box fiscal-chart" aria-labelledby="fiscal-diario-title">
               <h3 id="fiscal-diario-title">Autorizações por dia</h3>
@@ -100,5 +108,8 @@ export function FiscalDashboard({ request, expanded, reload, navigate }: {
           </div>
         </>}
     </section>
+    {indicador && <FiscalIndicador grupo={indicador} dias={dias} request={request} reload={reload}
+      onClose={() => setIndicador(undefined)} onAtualizar={() => setRecarga(value => value + 1)}
+      abrirReserva={abrirReserva} corrigirNota={corrigirNota} />}
   </div>;
 }

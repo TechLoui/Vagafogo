@@ -1,6 +1,6 @@
 import { FiscalGlyph } from './FiscalGlyph';
 import { useEffect, useState } from 'react';
-import { FiscalBalcao, FiscalRegras } from './FiscalBalcao';
+import { FiscalBalcao, FiscalRegras, type CorrecaoFiscal } from './FiscalBalcao';
 import { FiscalAcompanhamento } from './FiscalAcompanhamento';
 import { FiscalCaixaMisto } from './FiscalCaixaMisto';
 import { FiscalReservas } from './FiscalReservas';
@@ -41,8 +41,11 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
   const [section, setSection] = useState<FiscalSection>(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('secao') === 'manual' ? 'ajuda' : 'resumo');
   const [saleProfile, setSaleProfile] = useState<FiscalProfile>('balcao');
   const [draft, setDraft] = useState<Draft>();
+  const [correcao, setCorrecao] = useState<CorrecaoFiscal>();
+  const [diasResumo, setDiasResumo] = useState<7 | 30>(7);
   const [search, setSearch] = useState('');
   const [buscaEmissao, setBuscaEmissao] = useState('');
+  const [buscaReserva, setBuscaReserva] = useState('');
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [notas, setNotas] = useState<Nota[]>([]);
   const [status, setStatus] = useState('');
@@ -110,6 +113,7 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
   const complete = ready?.itens.filter(item => item.estado === 'ok').length || 0;
   function openSale(profile: FiscalProfile = 'balcao') {
     setDraft(undefined);
+    setCorrecao(undefined);
     setSaleProfile(profile);
     setSection('balcao');
   }
@@ -117,6 +121,7 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
     if (section !== 'balcao' && sectionId === 'balcao') openSale();
     else {
       if (sectionId === 'acompanhamento' && section !== sectionId) setBuscaEmissao('');
+      if (sectionId === 'reservas' && section !== sectionId) setBuscaReserva('');
       setSection(sectionId);
     }
   }
@@ -127,16 +132,25 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
     salvarArquivo(blob, `notas-vagafogo-pagina-${offset / 20 + 1}.csv`);
   }
   return <FiscalPortalLayout section={section} pending={pending.length} loading={loading} role={role} expanded={expanded} onSection={navigate} onRefresh={() => setReload(v => v + 1)} onNewSale={openSale} onSignOut={onSignOut}
-    dashboard={section === 'resumo' && <FiscalDashboard request={request} expanded={expanded} reload={reload} navigate={navigate} />}>
+    dashboard={section === 'resumo' && <FiscalDashboard request={request} expanded={expanded} reload={reload} navigate={navigate}
+      dias={diasResumo} setDias={setDiasResumo}
+      abrirReserva={id => { setBuscaReserva(id); setSection('reservas'); }}
+      corrigirNota={role === 'contador' ? undefined : nota => {
+        if (!nota.referenciaVenda || nota.reservaId) return;
+        setDraft(undefined);
+        setSaleProfile(nota.modelo === 'nfse' ? 'trilha' : 'balcao');
+        setCorrecao({ referenciaVenda: nota.referenciaVenda, modelo: nota.modelo, centavos: nota.centavos, motivo: nota.motivo });
+        setSection('balcao');
+      }} />}>
     {section === 'configuracao' && <div className="fiscal-company"><span><FiscalGlyph art="security" />{certificado?.razao_social || 'Fazenda Vagafogo'}{certificado?.cnpj && <small>CNPJ {certificado.cnpj}</small>}</span><small>{updatedAt ? `Consulta às ${updatedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : loading ? 'Consultando emissor…' : 'Consulta indisponível'}</small></div>}
     {section === 'configuracao' && <nav className="fiscal-jump-grid" aria-label="Partes da configuração fiscal">
       {configSections.map(({ id, label, icon }) => <a key={id} href={`#${id}`}><FiscalIcon icon={icon} /> <span>{label}</span></a>)}
     </nav>}
-    {section === 'balcao' && <FiscalBalcao key={draft?.id || 'new'} perfilInicial={saleProfile} draft={draft} draftEnabled={expanded} podeEmitirOficial={role !== 'contador'} request={request} regras={() => setSection('configuracao')} acompanhar={(filtro = '') => { setBuscaEmissao(filtro); setSection('acompanhamento'); setReload(value => value + 1); }} saldo={saldo} />}
+    {section === 'balcao' && <FiscalBalcao key={draft?.id || correcao?.referenciaVenda || 'new'} perfilInicial={saleProfile} draft={draft} correcao={correcao} draftEnabled={expanded} podeEmitirOficial={role !== 'contador'} request={request} regras={() => setSection('configuracao')} acompanhar={(filtro = '') => { setBuscaEmissao(filtro); setSection('acompanhamento'); setReload(value => value + 1); }} saldo={saldo} />}
     {section === 'caixa' && <FiscalCaixaMisto request={request} acompanhar={filtro => { setBuscaEmissao(filtro); setSection('acompanhamento'); }} />}
     {section === 'acompanhamento' && <FiscalAcompanhamento request={request} buscaInicial={buscaEmissao} />}
-    {section === 'reservas' && <FiscalReservas request={request} podeRevisar={role !== 'contador'} refresh={reload} />}
-    {section === 'rascunhos' && expanded && <FiscalRascunhos request={request} onNew={() => openSale()} onOpen={selected => { setDraft(selected); setSection('balcao'); }} />}
+    {section === 'reservas' && <FiscalReservas request={request} podeRevisar={role !== 'contador'} refresh={reload} buscaInicial={buscaReserva} />}
+    {section === 'rascunhos' && expanded && <FiscalRascunhos request={request} onNew={() => openSale()} onOpen={selected => { setCorrecao(undefined); setDraft(selected); setSection('balcao'); }} />}
     {section === 'acessos' && expanded && role !== 'contador' && <FiscalEquipe request={request} canManageAdmins={role === 'admin'} />}
     {error && <p role="alert" className="fiscal-alert">{error}</p>}
     {(section === 'resumo' || section === 'configuracao') && <section className="fiscal-content-group" id="fiscal-conexao" aria-labelledby="fiscal-conexao-title">

@@ -39,6 +39,18 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
       serie: [{ data: '2026-12-19', autorizadas: 4, emProcessamento: 1, revisar: 2 }],
       modelos: { nfce: 2, nfse: 2, nfe: 0 }, centavosAutorizados: 12345, parcial: false,
     });
+    if (route === 'operacoes') {
+      const base = { ambiente: 'producao', atualizadoEm: Date.UTC(2026, 11, 19, 15) };
+      const grupo = requestUrl.searchParams.get('grupo');
+      const operacoes = grupo === 'revisar' ? [
+        { ...base, id: 'reserva-nota', modelo: 'nfce', centavos: 17368, estado: 'rejeitada', motivo: 'Rejeição 717',
+          reservaId: 'reserva-autorizada', reenvioAgendadoPara: Date.UTC(2026, 11, 22, 14) },
+        { ...base, id: 'balcao-nota', modelo: 'nfe', centavos: 10000, estado: 'rejeitada', referenciaVenda: 'BALCAO-CORRIGIR' },
+      ] : grupo === 'autorizadas' ? [
+        { ...base, id: 'autorizada', modelo: 'nfse', centavos: 12345, estado: 'autorizada', notaId: '1138' },
+      ] : [];
+      return Response.json({ operacoes, total: operacoes.length, pagina: 0, limite: 15, centavos: 12345, parcial: false });
+    }
     if (['previa', 'confirmar', 'verificar', 'revisar'].includes(route)) assert.equal(options.method, 'POST');
     else assert.equal(options.method, undefined);
     if (route === 'zip') {
@@ -150,6 +162,28 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.ok(calls.some(url => url.endsWith('/resumo?dias=7')));
     await act(async () => view.root.findByType('select').props.onChange({ target: { value: '30' } }));
     assert.ok(calls.some(url => url.endsWith('/resumo?dias=30')));
+    assert.equal(button('Precisam de atenção').props['data-alerta'], true);
+    await act(async () => button('Valor autorizado').props.onClick());
+    assert.ok(calls.some(url => url.includes('/operacoes?dias=30&grupo=autorizadas')));
+    await act(async () => button('PDF').props.onClick());
+    assert.equal(exportedFilename, 'nfse-1138.pdf');
+    await act(async () => view.root.findByProps({ 'aria-label': 'Fechar detalhes do indicador' }).props.onClick());
+    await act(async () => button('Em processamento').props.onClick());
+    assert.match(text(), /Nenhuma nota em processamento neste período/);
+    await act(async () => view.root.findByProps({ 'aria-label': 'Fechar detalhes do indicador' }).props.onClick());
+    await act(async () => button('Precisam de atenção').props.onClick());
+    assert.match(text(), /Reenvio automático agendado/);
+    assert.equal(view.root.findAllByType('button').filter(b => directText(b, 'Corrigir nota')).length, 1);
+    assert.equal(button('Verificar situação'), undefined);
+    await act(async () => button('Ver reserva').props.onClick());
+    assert.ok(calls.some(url => url.includes('/emissao/reservas?id=reserva-autorizada')));
+    await act(async () => button('Visão geral').props.onClick());
+    assert.equal(view.root.findByType('select').props.value, 30);
+    await act(async () => button('Precisam de atenção').props.onClick());
+    await act(async () => button('Corrigir nota').props.onClick());
+    assert.ok(view.root.findAllByType('strong').some(e => e.children.join('') === 'Corrigir nota · BALCAO-CORRIGIR'));
+    assert.ok(view.root.findAllByType('select').some(input => input.props.disabled && input.props.value === 'nfe'));
+    assert.equal(calls.some(url => /\/(previa|confirmar|verificar)$/.test(url)), false);
     await act(async () => button('Configuração fiscal').props.onClick());
     assert.match(text(), /Preparação do emissor/); assert.match(text(), /Catálogo privado do CPlug/); assert.doesNotMatch(text(), /Cliente de teste/);
     await act(async () => button('Histórico de serviços').props.onClick());
