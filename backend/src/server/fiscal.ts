@@ -1,4 +1,6 @@
 import { Router } from "express";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { exigirAcessoFiscal, obterIdentidadeFiscal } from "../middleware/fiscalAuth";
 import { consultarNotasDev } from "../services/notasDev";
 import { montarRotasEmissaoFiscal } from "./fiscalEmissao";
@@ -54,6 +56,29 @@ fiscalRouter.get("/:recurso", async (req, res) => {
   } catch (error) {
     const missing = error instanceof Error && error.message === "NOTAS_DEV_NOT_CONFIGURED";
     res.status(503).json({ error: missing ? "A integração fiscal ainda não foi configurada no servidor." : "Notas Dev temporariamente indisponível." });
+  }
+});
+
+fiscalRouter.get("/notas/zip", async (req, res) => {
+  const { ids } = req.query;
+  if (typeof ids !== "string" || !/^\d{1,16}(?:,\d{1,16}){0,19}$/.test(ids)) {
+    res.status(400).json({ error: "Selecione os documentos de uma página do histórico." }); return;
+  }
+  try {
+    const query = new URLSearchParams({ ids: [...new Set(ids.split(","))].join(","), formato: "ambos" });
+    const upstream = await consultarNotasDev(`/notas/zip?${query}`);
+    if (!upstream.ok || !upstream.body) {
+      const message = upstream.status === 404 ? "Nenhum documento autorizado está disponível nessa seleção."
+        : upstream.status === 429 ? "O emissor limitou os downloads. Aguarde e tente novamente."
+        : "O emissor não conseguiu preparar o ZIP. Tente baixar os documentos individualmente.";
+      res.status(upstream.status === 429 ? 429 : upstream.status === 404 ? 404 : 502).json({ error: message }); return;
+    }
+    res.setHeader("Content-Type", "application/zip");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Disposition", 'attachment; filename="nfse-vagafogo.zip"');
+    await pipeline(Readable.fromWeb(upstream.body as import("node:stream/web").ReadableStream), res);
+  } catch {
+    if (!res.headersSent && !res.destroyed) res.status(503).json({ error: "O download em lote está temporariamente indisponível." });
   }
 });
 

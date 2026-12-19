@@ -467,8 +467,8 @@
 .fiscal-draft-actions { align-items: center; }
 .fiscal-portal .fiscal-draft-row { grid-template-columns: minmax(0, 2fr) minmax(85px, .9fr) minmax(130px, 1.3fr); }
 .fiscal-manual-intro { justify-content: space-between; align-items: center; }
-.fiscal-manual-roles > div { display: flex; gap: 12px; padding-block: 12px; }
-.fiscal-manual-roles > div > svg { flex: none; margin-top: 5px; color: var(--f-accent); }
+.fiscal-manual-roles > div:not(.fiscal-section-heading) { display: flex; gap: 12px; padding-block: 12px; }
+.fiscal-manual-roles > div:not(.fiscal-section-heading) > svg { flex: none; margin-top: 5px; color: var(--f-accent); }
 .fiscal-manual-roles h3 { margin: 0; }
 .fiscal-manual-faq > a { display: inline-block; margin-top: 14px; }
 
@@ -531,6 +531,140 @@
 @media (max-width: 350px) {
   .fiscal-portal-brand span { display: none; }
   .fiscal-portal .fiscal-wizard-footer > div { width: 100%; }
+}
+
+.fiscal-menu-group { display: grid; gap: 3px; min-width: 0; }
+.fiscal-menu-group + .fiscal-menu-group { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--f-border); }
+.fiscal-menu-group-label { padding: 4px 9px; color: var(--f-muted); font-size: .68rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
+.fiscal.fiscal-portal .fiscal-portal-nav button[aria-current="page"] { box-shadow: inset 3px 0 #578369; }
+
+.fiscal.fiscal-portal .fiscal-portal-page-heading {
+  min-height: 116px;
+  margin-bottom: 18px;
+  padding: clamp(13px, 2vw, 22px);
+  border-radius: 19px 33px 19px 19px;
+  background: linear-gradient(100deg, #fffdf5, #ecf1e7 65%, #dee9db);
+  box-shadow: 0 8px 24px #243e2610;
+}
+.fiscal-portal-page-heading[data-section="historico"], .fiscal-portal-page-heading[data-section="rascunhos"] {
+  background: linear-gradient(100deg, #fffdf5, #f5efdf 65%, #eae2cf);
+}
+.fiscal-portal-page-heading .fiscal-page-heading-photo {
+  width: min(49%, 460px);
+  opacity: .76;
+  mask-image: linear-gradient(90deg, transparent 2%, #000 68%);
+  object-position: center 48%;
+}
+.fiscal-portal-page-heading[data-section="ajuda"] .fiscal-page-heading-photo { object-position: center 31%; }
+.fiscal-page-heading-title { max-width: 77%; gap: 16px; }
+.fiscal-page-heading-title > img { width: 66px; height: 66px; border-color: #d8dec9; background: #faf6e7; box-shadow: 0 4px 10px #20372718; }
+.fiscal-portal .fiscal-page-heading-title p { max-width: 44ch; background: #fffdf39c; width: fit-content; border-radius: 5px; }
+.fiscal-portal .fiscal-portal-page-heading > button { margin-left: auto; }
+
+.fiscal-section-heading {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+  gap: 12px; margin: 0 0 16px; min-width: 0;
+}
+.fiscal-section-title, .fiscal-row-title { display: flex; align-items: flex-start; gap: 11px; min-width: 0; }
+.fiscal-section-title { align-items: center; }
+.fiscal-section-title h2, .fiscal-portal .fiscal-section-title p { margin: 0; }
+.fiscal-portal .fiscal-section-title p { margin-top: 4px; max-width: 60ch; color: var(--f-muted); }
+.fiscal-section-actions, .fiscal-export-bar .fiscal-docs { display: flex; gap: 8px; flex-wrap: wrap; }
+.fiscal-section-icon {
+  flex: 0 0 auto; display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 11px;
+  background: #e7eedf; border: 1px solid #d8e3d1; color: #245440;
+}
+.fiscal-section-icon svg { width: 19px; height: 19px; }
+.fiscal-section-icon[data-tone="sand"] { background: #f3ebd8; border-color: #eaddbf; color: #705523; }
+.fiscal-section-icon[data-tone="blue"] { background: #e8efef; border-color: #d8e4e4; color: #315962; }
+.fiscal-portal .fiscal-cards article > .fiscal-section-icon { display: grid; width: 35px; height: 35px; margin-bottom: 5px; }
+.fiscal-content-group { margin-block: 16px 18px; }
+.fiscal-content-group .fiscal-cards { margin: 0; }
+.fiscal-shortcuts .fiscal-section-heading { margin-bottom: 7px; }
+.fiscal-shortcuts button + button { margin-top: 5px; }
+.fiscal-action-link { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; }
+
+.fiscal-jump-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-block: 12px 18px; }
+.fiscal-jump-grid a { display: flex; align-items: center; gap: 8px; min-width: 0; border: 1px solid var(--f-border); border-radius: 12px; background: var(--f-surface); padding: 7px; color: var(--f-accent); font-size: .8rem; font-weight: 700; text-decoration: none; }
+.fiscal-jump-grid a:hover { background: var(--f-soft); }
+.fiscal-jump-grid .fiscal-section-icon { width: 30px; height: 30px; border-radius: 8px; }
+.fiscal-jump-grid .fiscal-section-icon svg { width: 16px; height: 16px; }
+.fiscal-portal :is(#fiscal-conexao, #fiscal-prontidao, #fiscal-regras, #fiscal-catalogo) { scroll-margin-top: 106px; }
+.fiscal-checklist ul { margin-bottom: 0; }
+.fiscal-subhead { display: flex; align-items: center; gap: 8px; }
+.fiscal-subhead svg { color: var(--f-accent); }
+
+.fiscal-stage-block {
+  min-width: 0; margin: 0 0 14px; padding: 10px 13px 13px;
+  border: 1px solid var(--f-border); border-radius: 13px; background: #fffdf8;
+}
+.fiscal-stage-block:last-child { margin-bottom: 0; }
+.fiscal-stage-block legend { padding-inline: 5px; font-weight: 750; color: var(--f-accent); font-size: .88rem; }
+.fiscal-stage-block legend > svg { display: inline-block; margin-right: 4px; vertical-align: -.14em; }
+.fiscal-stage-block .fiscal-choice-row, .fiscal-stage-block .fiscal-form-grid { margin-block: 0; }
+.fiscal-stage-block .fiscal-form-grid + .fiscal-form-grid { margin-top: 10px; }
+.fiscal-stage-block > .fiscal-help:last-child { margin-bottom: 0; }
+.fiscal-stage-block .fiscal-line { background: var(--f-surface); }
+.fiscal-wizard-footer > div { justify-content: flex-end; }
+
+.fiscal-control-panel { background: #f1f3ea; border: 1px solid #e1e6d9; border-radius: 13px; padding: 10px 12px; }
+.fiscal-draft-tools label > span, .fiscal-filters label > span { display: inline-flex; align-items: center; gap: 5px; }
+.fiscal-result-count { font-size: .82rem; color: var(--f-muted); }
+.fiscal-portal .fiscal-operation > div.fiscal-row-title { display: flex; gap: 10px; }
+.fiscal-row-title > :last-child { min-width: 0; overflow-wrap: anywhere; }
+.fiscal-operation .fiscal-section-icon { width: 31px; height: 31px; border-radius: 9px; }
+.fiscal-operation .fiscal-section-icon svg { width: 16px; height: 16px; }
+.fiscal-operation .fiscal-tag { display: inline-block; color: #24523f; background: #e9eee3; padding: 2px 7px; border-radius: 7px; }
+.fiscal-operation .fiscal-tag[data-environment="homologacao"] { color: #715323; background: #f4ecda; }
+.fiscal-role-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 16px; }
+.fiscal-role-grid p { margin: 2px 0 0; }
+
+.fiscal.fiscal-portal .fiscal-document-tabs { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 0; margin: 0 0 12px; padding: 0; }
+.fiscal.fiscal-portal .fiscal-document-tabs button { min-height: 40px; border: 1px solid var(--f-border); border-radius: 9px; padding: 7px 11px; }
+.fiscal.fiscal-portal .fiscal-document-tabs button[aria-pressed="true"] { background: var(--f-soft); border-color: #88a48e; color: var(--f-accent); font-weight: 750; }
+.fiscal-portal :is(.fiscal-tracking, .fiscal-services) > .fiscal-section-heading { padding: 0; }
+.fiscal-portal :is(.fiscal-tracking, .fiscal-services) { padding: clamp(13px, 2vw, 23px); }
+.fiscal-portal :is(.fiscal-tracking, .fiscal-services) .fiscal-filters { padding: 11px; margin: 0 0 13px; border: 1px solid #e1e6d9; border-radius: 12px; }
+.fiscal-export-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 9px; padding: 9px 0 14px; }
+.fiscal-export-bar small { display: block; color: var(--f-muted); margin-top: 2px; }
+.fiscal-export-bar .fiscal-docs button { min-height: 39px; }
+
+@media (min-width: 821px) {
+  .fiscal-portal-nav { max-height: calc(100dvh - 114px); overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
+@media (min-width: 821px) and (max-height: 620px) {
+  .fiscal-portal-menu { position: static; }
+  .fiscal-portal-nav { max-height: none; }
+}
+@media (max-width: 1040px) {
+  .fiscal-jump-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 820px) {
+  .fiscal-menu-group { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fiscal-menu-group-label { grid-column: 1 / -1; }
+  .fiscal-page-heading-title { max-width: 81%; }
+  .fiscal-portal .fiscal-wizard-footer { bottom: 0; }
+}
+@media (max-width: 640px) {
+  .fiscal.fiscal-portal .fiscal-portal-page-heading { min-height: 84px; margin-bottom: 12px; gap: 8px; border-radius: 16px 25px 16px 16px; }
+  .fiscal-portal-page-heading .fiscal-page-heading-photo { opacity: .44; width: 58%; }
+  .fiscal-page-heading-title { max-width: 100%; gap: 9px; }
+  .fiscal-page-heading-title > img { width: 44px; height: 44px; }
+  .fiscal-section-heading { gap: 9px; margin-bottom: 12px; }
+  .fiscal-section-icon { width: 33px; height: 33px; border-radius: 9px; }
+  .fiscal-stage-block { padding-inline: 8px; }
+  .fiscal-portal .fiscal-role-grid { grid-template-columns: minmax(0, 1fr); }
+  .fiscal-portal .fiscal-wizard-footer button { padding-inline: 9px; }
+  .fiscal-portal .fiscal-wizard-footer > div { flex: 1 1 225px; }
+  .fiscal-portal .fiscal-services .fiscal-table { overflow: visible; }
+  .fiscal-portal .fiscal-services table { display: block; min-width: 0; }
+  .fiscal-portal .fiscal-services thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fiscal-portal .fiscal-services tbody { display: grid; gap: 8px; }
+  .fiscal-portal .fiscal-services tbody tr { display: grid; border: 1px solid var(--f-border); border-radius: 11px; background: #fffdf7; padding: 5px 9px; }
+  .fiscal-portal .fiscal-services td { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 8px; padding: 7px 0; min-width: 0; width: auto; white-space: normal; overflow-wrap: anywhere; }
+  .fiscal-portal .fiscal-services td::before { content: attr(data-label); color: var(--f-muted); font-weight: 650; }
+  .fiscal-portal .fiscal-services td:last-child { border-bottom: 0; }
+  .fiscal-portal .fiscal-services .fiscal-docs { flex-wrap: wrap; }
 }
 
 @media print {

@@ -35,6 +35,10 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     const route = new URL(url).pathname.split('/').at(-1);
     if (route === 'previa' || route === 'confirmar') assert.equal(options.method, 'POST');
     else assert.equal(options.method, undefined);
+    if (route === 'zip') {
+      assert.equal(new URL(url).searchParams.get('ids'), '12');
+      return new Response('zip-fixture', { headers: { 'Content-Type': 'application/zip' } });
+    }
     if (route === 'previa') {
       const body = JSON.parse(options.body);
       assert.equal(body.ambiente, 'homologacao');
@@ -75,7 +79,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     await act(async () => { view = create(React.createElement(Fiscal)); });
     assert.match(text(), /Conexão verificada/); assert.match(text(), /Aguardando envio/); assert.doesNotMatch(text(), /Cliente de teste/);
     await act(async () => button('Configuração fiscal').props.onClick());
-    assert.match(text(), /Cadastro e orientação/); assert.doesNotMatch(text(), /Cliente de teste/);
+    assert.match(text(), /Preparação do emissor/); assert.match(text(), /Catálogo privado do CPlug/); assert.doesNotMatch(text(), /Cliente de teste/);
     await act(async () => button('Histórico de serviços').props.onClick());
     assert.match(text(), /Cliente de teste/);
     await act(async () => view.root.findAllByType('input').find(i => i.props.type === 'search').props.onChange({ target: { value: 'inexistente' } }));
@@ -87,6 +91,9 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.equal(exportedFilename, 'notas-vagafogo-pagina-1.csv');
     assert.match(await exportedBlob.text(), /Cliente de teste/);
     assert.match(await exportedBlob.text(), /125.50/);
+    await act(async () => button('Baixar PDF e XML em ZIP').props.onClick());
+    assert.equal(exportedFilename, 'nfse-vagafogo-pagina-1.zip');
+    assert.equal(await exportedBlob.text(), 'zip-fixture');
     await act(async () => view.root.findByType('select').props.onChange({ target: { value: 'rejeitada' } }));
     assert.ok(calls.some(url => url.includes('status=rejeitada')));
     await act(async () => button('Manual fiscal').props.onClick());

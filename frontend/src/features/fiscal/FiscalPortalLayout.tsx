@@ -25,6 +25,12 @@ const pages = [
 
 export type FiscalSection = (typeof pages)[number]['id'];
 
+const menuGroups: { label: string; sections: FiscalSection[] }[] = [
+  { label: 'Operação', sections: ['resumo', 'balcao', 'rascunhos'] },
+  { label: 'Consultas', sections: ['acompanhamento', 'historico'] },
+  { label: 'Gestão e ajuda', sections: ['configuracao', 'acessos', 'ajuda'] },
+];
+
 type PortalProps = {
   section: FiscalSection;
   children: ReactNode;
@@ -99,13 +105,16 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
             <strong>{activePage.label}</strong><span>Seções</span><FaChevronDown aria-hidden="true" />
           </button>
           <nav className="fiscal-portal-nav" id="fiscal-portal-nav" aria-label="Seções do painel fiscal" data-open={menuOpen}>
-            {visiblePages.map(({ id, label, icon }) => (
-              <button key={id} type="button" aria-current={section === id ? 'page' : undefined} onClick={() => { setMenuOpen(false); onSection(id); }}>
-                <img src={icon} alt="" width="34" height="34" />
-                <span>{label}</span>
-                {id === 'configuracao' && pending > 0 && <small aria-label={`${pending} ${pending === 1 ? 'pendência' : 'pendências'}`}>{pending}</small>}
-              </button>
-            ))}
+            {menuGroups.map(group => <div className="fiscal-menu-group" key={group.label} role="group" aria-label={group.label}>
+              <span className="fiscal-menu-group-label" aria-hidden="true">{group.label}</span>
+              {group.sections.map(id => visiblePages.find(page => page.id === id)).map(page => page && (
+                <button key={page.id} type="button" aria-current={section === page.id ? 'page' : undefined} onClick={() => { setMenuOpen(false); onSection(page.id); }}>
+                  <img src={page.icon} alt="" width="34" height="34" />
+                  <span>{page.label}</span>
+                  {page.id === 'configuracao' && pending > 0 && <small aria-label={`${pending} ${pending === 1 ? 'pendência' : 'pendências'}`}>{pending}</small>}
+                </button>
+              ))}
+            </div>)}
           </nav>
         </aside>
         <main className="fiscal-portal-main" id="conteudo-fiscal" tabIndex={-1} ref={main}>
@@ -137,7 +146,7 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
               </div>
             </section>
           </> : (
-            <header className="fiscal-portal-page-heading" key={section}>
+            <header className="fiscal-portal-page-heading" data-section={section} key={section}>
               <img className="fiscal-page-heading-photo" src={activePage.photo} alt="" decoding="async" />
               <div className="fiscal-page-heading-title">
                 <img src={activePage.icon} alt="" width="64" height="64" />

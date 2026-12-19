@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { FaArrowLeft, FaArrowRight, FaCheckCircle, FaFileInvoice, FaPlus, FaSearch, FaTrashAlt } from 'react-icons/fa';
+import { LuFileCheck2, LuFingerprint, LuListChecks, LuPackageOpen, LuReceiptText, LuSettings2, LuShieldCheck, LuStore, LuUpload, LuWallet } from 'react-icons/lu';
 import { fiscalProfiles, type FiscalProfile } from './fiscalProfiles';
 import type { Draft, DraftLink } from './FiscalRascunhos';
+import { FiscalHeading, FiscalIcon } from './FiscalHeading';
 
 export type FiscalRequest = (path: string, init?: RequestInit) => Promise<Response>;
 export type ModeloFiscal = 'nfse' | 'nfce' | 'nfe';
@@ -35,6 +37,11 @@ const gerarLinha = (perfil: PerfilProduto): Linha => ({
   id: globalThis.crypto.randomUUID(), perfil, codigo: '', descricao: perfil === 'brunch' ? 'Brunch Gastronômico' : '',
   preco: '', quantidade: '1', unidade: 'UN', ncm: '', cfop: '', csosn: '', origem: '', pis: '', cofins: '', cest: '',
 });
+const etapasEmissao = [
+  { label: 'Venda', title: 'Itens e valores', icon: LuReceiptText, detalhe: 'Escolha o tipo de venda e informe o valor cobrado no balcão.' },
+  { label: 'Dados fiscais', title: 'Cliente e dados fiscais', icon: LuFingerprint, detalhe: 'Preencha os dados exigidos para o modelo escolhido.' },
+  { label: 'Revisão', title: 'Revisão da nota', icon: LuFileCheck2, detalhe: 'Confira os itens, o total e o ambiente antes de enviar.' },
+];
 
 export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial = 'balcao', draft, draftEnabled, podeEmitirOficial = true }:
   { request: FiscalRequest; acompanhar: () => void; regras: () => void; saldo: number | null; perfilInicial?: Perfil; draft?: Draft; draftEnabled?: boolean; podeEmitirOficial?: boolean }) {
@@ -152,22 +159,21 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
     } catch (e) { setErro(mensagem(e)); }
     finally { setBusy(false); }
   }
+  const step = etapasEmissao[etapa - 1];
   return <section className="fiscal-box fiscal-wizard">
     <div className="fiscal-box-heading">
-      <div><h2 ref={wizardHeading} tabIndex={-1}>{['Itens e valores', 'Cliente e dados fiscais', 'Revisão da nota'][etapa - 1]}</h2><p>{[
-        'Escolha o tipo de venda e informe o valor cobrado no balcão.',
-        'Preencha os dados exigidos para o modelo escolhido.',
-        'Confira os itens, o total e o ambiente antes de enviar.',
-      ][etapa - 1]}</p></div>
+      <div className="fiscal-section-title"><FiscalIcon icon={step.icon} /><div><h2 ref={wizardHeading} tabIndex={-1}>{step.title}</h2><p>{step.detalhe}</p></div></div>
     </div>
     <ol className="fiscal-wizard-steps" aria-label="Etapas da emissão">
-      {['Venda', 'Dados fiscais', 'Revisão'].map((s, i) => <li key={s} aria-current={etapa === i + 1 ? 'step' : undefined}><span>{etapa > i + 1 ? '✓' : i + 1}</span>{s}</li>)}
+      {etapasEmissao.map(({ label, icon: Icon }, i) => <li key={label} aria-current={etapa === i + 1 ? 'step' : undefined}><span>{etapa > i + 1 ? <FaCheckCircle aria-hidden="true" /> : <Icon aria-hidden="true" />}</span>{label}</li>)}
     </ol>
     {saldo === 0 && <p className="fiscal-notice">O Notas Dev está sem créditos. Você pode preparar a nota e testar em homologação, conforme o cadastro do modelo. <a href="https://notas.dev/app/pagamentos" target="_blank" rel="noopener noreferrer">Ver créditos ↗</a></p>}
     {erro && <p role="alert" className="fiscal-alert">{erro}</p>}
     {draftFeedback && <p role="status" className="fiscal-success">{draftFeedback}</p>}
     <form onSubmit={avancar}>
       {etapa === 1 && <>
+        <fieldset className="fiscal-stage-block">
+          <legend><LuStore aria-hidden="true" /> Tipo de venda</legend>
         <div className="fiscal-choice-row" aria-label="Tipo de venda">
           {fiscalProfiles.map(({ id, title, description, icon }) => (
             <button key={id} type="button" aria-pressed={perfil === id} onClick={() => selecionarPerfil(id)}>
@@ -175,13 +181,19 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
             </button>
           ))}
         </div>
+        {perfil !== 'trilha' && <p className="fiscal-help">Adicione brunch, bebidas e outros produtos na mesma nota. Ingressos da trilha são emitidos em NFS-e.</p>}
+        </fieldset>
+        <fieldset className="fiscal-stage-block">
+          <legend><LuSettings2 aria-hidden="true" /> Ambiente e documento</legend>
         <div className="fiscal-form-grid">
           <label>Ambiente<select value={ambiente} onChange={e => { setAmbiente(e.target.value as Ambiente); setVendaAvulsaConferida(false); }}><option value="homologacao">Homologação · sem valor fiscal</option><option value="producao">Produção · nota oficial</option></select></label>
           <label>Modelo<select value={modelo} disabled={perfil === 'trilha'} onChange={e => setModeloProduto(e.target.value === 'nfe' ? 'nfe' : 'nfce')}>
             {Object.entries(modelos).filter(([id]) => perfil === 'trilha' ? id === 'nfse' : id !== 'nfse').map(([id, nomeModelo]) => <option key={id} value={id}>{nomeModelo}</option>)}
           </select></label>
         </div>
-        {perfil !== 'trilha' && <p className="fiscal-help">Adicione brunch, bebidas e outros produtos na mesma nota. Ingressos da trilha são emitidos em NFS-e.</p>}
+        </fieldset>
+        <fieldset className="fiscal-stage-block">
+          <legend><LuPackageOpen aria-hidden="true" /> {perfil === 'trilha' ? 'Serviço prestado' : 'Itens da nota'}</legend>
         {catalogo.length > 0 && <div className="fiscal-catalog">
           <label><span><FaSearch /> Buscar no catálogo CPlug</span><input type="search" placeholder="Nome ou código do item" value={busca} onChange={e => { setBusca(e.target.value); setCodigo(''); }} /></label>
           <label>Item do catálogo<select value={codigo} onChange={e => setCodigo(e.target.value)}><option value="">{selecionados.length ? `Selecione (${selecionados.length})` : 'Nenhum item encontrado'}</option>{selecionados.map(i => <option key={i.codigo} value={i.codigo}>{i.codigo} · {i.descricao}</option>)}</select></label>
@@ -212,8 +224,11 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
           </fieldset>)}
           <button type="button" onClick={() => setLinhas(prev => [...prev, gerarLinha(perfil)])} disabled={linhas.length >= 30}><FaPlus /> Adicionar item avulso</button>
         </>}
+        </fieldset>
       </>}
       {etapa === 2 && <>
+        <fieldset className="fiscal-stage-block">
+          <legend><LuFingerprint aria-hidden="true" /> Identificação do cliente</legend>
         {modelo === 'nfse' && <div className="fiscal-form-grid">
           <label>Identificação do cliente<select value={semTomador ? 'nao_identificado' : 'identificado'}
             onChange={e => {
@@ -225,21 +240,24 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
           </select></label>
           {semTomador && <p className="fiscal-help">Use esta opção quando a operação permitir emitir a NFS-e sem identificar o cliente.</p>}
         </div>}
-        <div className="fiscal-form-grid">
-          {!semTomador && <>
-            <label>CPF ou CNPJ{modelo === 'nfce' && !exigirEndereco ? ' (opcional)' : ''}<input required={modelo !== 'nfce' || exigirEndereco} inputMode="numeric" maxLength={18} value={documento} autoComplete="off" onChange={e => setDocumento(e.target.value)} /></label>
-            <label>Nome ou razão social{modelo === 'nfce' && !exigirEndereco ? ' (opcional)' : ''}<input required={modelo !== 'nfce' || exigirEndereco} maxLength={modelo === 'nfse' ? 200 : 60} value={nome} onChange={e => setNome(e.target.value)} /></label>
-          </>}
-          {ambiente === 'producao' && <label>Referência da venda<input required placeholder="Ex.: BALCAO-1045" maxLength={80} value={referenciaVenda} onChange={e => setReferenciaVenda(e.target.value)} /><small>Use o código do pedido ou da comanda. Evita emissão duplicada.</small></label>}
-          {modelo === 'nfse' ? <label>Competência do serviço<input type="month" value={competencia} onChange={e => setCompetencia(e.target.value)} /></label>
-            : <label>Forma de pagamento<select value={pagamento} onChange={e => setPagamento(e.target.value)}>{meios.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
+        {!semTomador && <div className="fiscal-form-grid">
+          <label>CPF ou CNPJ{modelo === 'nfce' && !exigirEndereco ? ' (opcional)' : ''}<input required={modelo !== 'nfce' || exigirEndereco} inputMode="numeric" maxLength={18} value={documento} autoComplete="off" onChange={e => setDocumento(e.target.value)} /></label>
+          <label>Nome ou razão social{modelo === 'nfce' && !exigirEndereco ? ' (opcional)' : ''}<input required={modelo !== 'nfce' || exigirEndereco} maxLength={modelo === 'nfse' ? 200 : 60} value={nome} onChange={e => setNome(e.target.value)} /></label>
           {modelo === 'nfe' && <><label>Situação da inscrição estadual<select value={ieTipo} onChange={e => setIeTipo(e.target.value)}><option value="9">Não contribuinte</option><option value="1">Contribuinte com IE</option><option value="2">Contribuinte isento</option></select></label>
             {ieTipo === '1' && <label>Inscrição estadual do comprador<input required inputMode="numeric" maxLength={14} value={ie} onChange={e => setIe(e.target.value)} /></label>}</>}
-        </div>
+        </div>}
         {exigirEndereco && <fieldset className="fiscal-line"><legend>Endereço fiscal em Goiás</legend><div className="fiscal-form-grid">
           {([['logradouro','Rua ou avenida'], ['numero','Número'], ['bairro','Bairro'], ['cep','CEP'], ['municipio','Município'], ['codigo_municipio','Código IBGE (7 dígitos)']] as const).map(([k, label]) =>
             <label key={k}>{label}<input required value={endereco[k]} inputMode={k === 'cep' || k === 'codigo_municipio' ? 'numeric' : undefined} maxLength={k === 'codigo_municipio' ? 7 : k === 'cep' ? 9 : 60} onChange={e => setEndereco(prev => ({ ...prev, [k]: e.target.value }))} /></label>)}
         </div></fieldset>}
+        </fieldset>
+        <fieldset className="fiscal-stage-block">
+          <legend><LuWallet aria-hidden="true" /> {modelo === 'nfse' ? 'Dados do serviço' : 'Venda e pagamento'}</legend>
+        <div className="fiscal-form-grid">
+          {ambiente === 'producao' && <label>Referência da venda<input required placeholder="Ex.: BALCAO-1045" maxLength={80} value={referenciaVenda} onChange={e => setReferenciaVenda(e.target.value)} /><small>Use o código do pedido ou da comanda. Evita emissão duplicada.</small></label>}
+          {modelo === 'nfse' ? <label>Competência do serviço<input type="month" value={competencia} onChange={e => setCompetencia(e.target.value)} /></label>
+            : <label>Forma de pagamento<select value={pagamento} onChange={e => setPagamento(e.target.value)}>{meios.map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>}
+        </div>
         {modelo !== 'nfse' && eletronico && <fieldset className="fiscal-line">
           <legend>Vínculo do pagamento</legend><p className="fiscal-help">Use os dados do comprovante: instituição de pagamento e código de autorização. Não preencha número ou dados do cartão.</p>
           <div className="fiscal-form-grid">
@@ -248,12 +266,14 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
           </div>
           <label className="fiscal-check"><input type="checkbox" checked={vinculo.integrado} onChange={e => setVinculo(v => ({ ...v, integrado: e.target.checked }))} /> Pagamento registrado em terminal integrado ao sistema</label>
         </fieldset>}
-        {ambiente === 'producao' && <>
+        </fieldset>
+        {ambiente === 'producao' && <fieldset className="fiscal-stage-block">
+          <legend><LuShieldCheck aria-hidden="true" /> Conferência para emissão oficial</legend>
           {((modelo === 'nfse' && !config?.trilha.aprovada) || (modelo !== 'nfse' && linhas.some(l => l.perfil === 'brunch') && !config?.brunch.aprovada)) &&
             <div className="fiscal-notice"><strong>Aprovação fiscal pendente</strong><p>Revise a regra com a contabilidade antes de emitir oficialmente.</p><button type="button" onClick={regras}>Abrir regras fiscais <FaArrowRight /></button></div>}
           {modelo !== 'nfse' && linhas.some(l => l.perfil === 'balcao') && <label className="fiscal-check"><input type="checkbox" required checked={classificacaoConferida} onChange={e => setClassificacaoConferida(e.target.checked)} /> Conferi a classificação de todos os produtos da venda.</label>}
           <label className="fiscal-check"><input type="checkbox" required checked={vendaAvulsaConferida} onChange={e => setVendaAvulsaConferida(e.target.checked)} /> É uma venda de balcão. Nenhuma outra nota foi emitida para ela no Asaas, CPlug ou outro emissor.</label>
-        </>}
+        </fieldset>}
       </>}
       {etapa === 3 && previa && <div className="fiscal-review">
         <span className="fiscal-eyebrow">{previa.ambiente === 'producao' ? 'PRODUÇÃO · DOCUMENTO OFICIAL' : 'HOMOLOGAÇÃO · SEM VALOR FISCAL'}</span>
@@ -275,7 +295,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
   </section>;
 }
 
-export function FiscalRegras({ request }: { request: FiscalRequest }) {
+export function FiscalRegras({ request, refresh }: { request: FiscalRequest; refresh: number }) {
   const [config, setConfig] = useState<Regras | null>(null);
   const [emitente, setEmitente] = useState<{ ie: boolean; crt: string | null; csc: boolean; cscHomologacao: boolean; seriesProducao: { modelo: string; serie: number }[] } | null>(null);
   const [status, setStatus] = useState('');
@@ -289,12 +309,16 @@ export function FiscalRegras({ request }: { request: FiscalRequest }) {
   useEffect(() => {
     let ativo = true;
     request('emissao/configuracao').then(r => r.json()).then(r => { if (ativo) setConfig(r.config); }).catch(e => { if (ativo) setErro(mensagem(e)); });
+    return () => { ativo = false; };
+  }, [request]);
+  useEffect(() => {
+    let ativo = true;
     request('emissao/emitente').then(r => r.json()).then(r => { if (ativo) setEmitente(r); }).catch(() => {});
     request('emissao/catalogo').then(r => r.json()).then(r => {
       if (ativo) setCatalogo({ total: Array.isArray(r.itens) ? r.itens.length : 0, atualizadoEm: r.atualizadoEm ?? null });
     }).catch(() => {});
     return () => { ativo = false; };
-  }, [request]);
+  }, [request, refresh]);
   async function salvar(e: FormEvent) {
     e.preventDefault(); setBusy(true); setStatus(''); setErro('');
     try {
@@ -320,8 +344,10 @@ export function FiscalRegras({ request }: { request: FiscalRequest }) {
     } catch (e) { setErroImportacao(mensagem(e)); }
     finally { setImportando(false); }
   }
-  return <article className="fiscal-box fiscal-rule-box"><span className="fiscal-eyebrow">EMISSÃO MANUAL</span><h3>Regras fiscais de balcão</h3>
-    <p>Revise os modelos com a contabilidade. Salvar aqui não altera as emissões existentes do Asaas nem do CPlug.</p>
+  return <><article className="fiscal-box fiscal-rule-box" id="fiscal-regras" aria-labelledby="fiscal-rule-title">
+    <FiscalHeading icon={LuSettings2} id="fiscal-rule-title" title="Regras fiscais de balcão"
+      detail="Confira o cadastro estadual e revise com a contabilidade os modelos de brunch e trilha usados neste painel." />
+    <h3 className="fiscal-subhead"><LuShieldCheck aria-hidden="true" /> Cadastro para NF-e e NFC-e</h3>
     <div className="fiscal-issuer">
       {[['Inscrição estadual', emitente?.ie], ['Simples (CRT 1)', emitente ? String(emitente.crt) === '1' : undefined], ['CSC de produção', emitente?.csc], ['CSC de teste', emitente?.cscHomologacao]].map(([label, ok]) =>
         <div key={String(label)}><strong>{label}</strong><small>{ok === undefined ? 'Não consultado' : ok ? 'Cadastrado' : 'Pendente'}</small></div>)}
@@ -330,22 +356,10 @@ export function FiscalRegras({ request }: { request: FiscalRequest }) {
     {emitente && <p className="fiscal-help">{emitente.seriesProducao.length
       ? `Séries de produção: ${emitente.seriesProducao.map(s => `${s.modelo.toUpperCase()} · ${s.serie}`).join(' | ')}.`
       : 'Nenhuma série de produção para NF-e ou NFC-e. Defina com a contabilidade uma numeração separada do CPlug.'}</p>}
-    <form className="fiscal-line" onSubmit={importar}>
-      <h4>Catálogo privado do CPlug</h4>
-      <p className="fiscal-help">{catalogo.total ? `${catalogo.total} itens cadastrados · atualização em ${new Date(catalogo.atualizadoEm || 0).toLocaleString('pt-BR')}.`
-        : 'Nenhum catálogo importado. Use o relatório de produtos do CPlug para preencher as notas mais rápido.'}</p>
-      <div className="fiscal-catalog fiscal-import">
-        <label>Relatório de produtos (.csv)<input type="file" accept=".csv,text/csv" required onChange={e => setArquivo(e.target.files?.[0] ?? null)} /></label>
-        <button type="submit" disabled={!arquivo || importando}>{importando ? 'Importando…' : catalogo.total ? 'Substituir catálogo' : 'Importar catálogo'}</button>
-      </div>
-      <small>A importação atualiza apenas as referências de produtos. Ela não emite notas e não importa vendas.</small>
-      {importacao && <p className="fiscal-success" role="status">{importacao}</p>}
-      {erroImportacao && <p className="fiscal-alert" role="alert">{erroImportacao}</p>}
-    </form>
     {erro && <p className="fiscal-alert" role="alert">{erro}</p>}
     {status && <p className="fiscal-success" role="status"><FaCheckCircle /> {status}</p>}
     {config && <form onSubmit={salvar}>
-      <fieldset className="fiscal-line"><legend>Trilha · NFS-e</legend>
+      <fieldset className="fiscal-stage-block"><legend><LuListChecks aria-hidden="true" /> Trilha · NFS-e</legend>
         <p className="fiscal-help">O modelo começa com os códigos da nota de serviço já emitida. O Notas Dev aplica a configuração de ISS e tributos da empresa ou da combinação indicada.</p>
         <div className="fiscal-form-grid">
           {([['servico','Código nacional do serviço'], ['cnae','CNAE'], ['nbs','NBS'], ['configuracaoId','ID de configuração no Notas Dev (opcional)']] as const).map(([k, label]) => <label key={k}>{label}
@@ -354,8 +368,8 @@ export function FiscalRegras({ request }: { request: FiscalRequest }) {
         </div>
         <label className="fiscal-check"><input type="checkbox" checked={config.trilha.aprovada} onChange={e => setConfig({ ...config, trilha: { ...config.trilha, aprovada: e.target.checked } })} /> A contabilidade confirmou serviço, competência, ISS, retenções e tributos.</label>
       </fieldset>
-      <fieldset className="fiscal-line"><legend>Brunch · NFC-e ou NF-e</legend>
-        <p className="fiscal-notice">O CPlug veio com NCM 19042000, CFOP 5102 e CST 99 de PIS e COFINS. A orientação anterior indica NCM 21069090 e CFOP 5101. Confirme a regra e os CSTs antes de marcar como aprovada.</p>
+      <fieldset className="fiscal-stage-block"><legend><LuReceiptText aria-hidden="true" /> Brunch · NFC-e ou NF-e</legend>
+        <p className="fiscal-help">Os itens de brunch usam a classificação aprovada abaixo. Confirme os códigos e os tributos com a contabilidade antes de salvar a aprovação.</p>
         <div className="fiscal-tax-grid">{classFields.map(([k, label, max]) => <label key={k}>{label}
           <input inputMode="numeric" maxLength={max} value={config.brunch[k]} onChange={e => setConfig(c => c && ({ ...c, brunch: { ...c.brunch, [k]: e.target.value, aprovada: false } }))} />
         </label>)}</div>
@@ -363,5 +377,18 @@ export function FiscalRegras({ request }: { request: FiscalRequest }) {
       </fieldset>
       <button type="submit" className="fiscal-primary" disabled={busy}>{busy ? 'Salvando…' : 'Salvar regras fiscais'}</button>
     </form>}
-  </article>;
+  </article>
+  <section className="fiscal-box fiscal-rule-box" id="fiscal-catalogo" aria-labelledby="fiscal-catalogo-title">
+    <FiscalHeading icon={LuPackageOpen} tone="sand" id="fiscal-catalogo-title" title="Catálogo privado do CPlug"
+      detail="Importe o relatório de produtos para preencher os itens e valores iniciais no caixa." />
+    <p className="fiscal-help">{catalogo.total ? `${catalogo.total} itens cadastrados${catalogo.atualizadoEm ? ` · atualizado em ${new Date(catalogo.atualizadoEm).toLocaleString('pt-BR')}` : ''}` : 'Nenhum catálogo importado.'}</p>
+    <form onSubmit={importar}>
+      <div className="fiscal-catalog fiscal-import">
+        <label>Relatório de produtos (.csv)<input type="file" accept=".csv,text/csv" required onChange={e => setArquivo(e.target.files?.[0] ?? null)} /></label>
+        <button type="submit" disabled={!arquivo || importando}><LuUpload aria-hidden="true" /> {importando ? 'Importando…' : catalogo.total ? 'Substituir catálogo' : 'Importar catálogo'}</button>
+      </div>
+      {importacao && <p className="fiscal-success" role="status">{importacao}</p>}
+      {erroImportacao && <p className="fiscal-alert" role="alert">{erroImportacao}</p>}
+    </form>
+  </section></>;
 }

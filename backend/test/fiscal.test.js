@@ -15,7 +15,7 @@ test('rotas fiscais negam acesso sem autenticação, inclusive documentos', asyn
   await new Promise(resolve => server.once('listening', resolve));
   try {
     for (const [method, path] of [
-      ...['status', 'acesso', 'acessos', 'rascunhos', 'notas', 'saldo', 'prontidao', 'notas/1/xml', 'emissao/catalogo', 'emissao/documentos/nfce/1/pdf'].map(path => ['GET', path]),
+      ...['status', 'acesso', 'acessos', 'rascunhos', 'notas', 'saldo', 'prontidao', 'notas/zip?ids=12', 'notas/1/xml', 'emissao/catalogo', 'emissao/documentos/nfce/1/pdf'].map(path => ['GET', path]),
       ['POST','emissao/previa'], ['POST','emissao/confirmar'], ['PUT','emissao/configuracao'], ['PUT','emissao/catalogo'], ['POST','emissao/pedidos/manual-123/verificar'],
     ]) {
       const response = await fetch(`http://127.0.0.1:${server.address().port}/crm/fiscal/${path}`, { method });
@@ -68,6 +68,46 @@ test('contador autorizado consulta a área fiscal mas não gerencia acessos', as
     assert.equal((await fetch(url + 'acesso', { headers })).status, 403);
   } finally {
     firebaseAdmin.obterAuthAdmin = before.auth; firebaseAdmin.obterFirestoreAdmin = before.db;
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('exportação ZIP do histórico valida a seleção e usa a empresa fiscal da integração', async () => {
+  const before = { db: firebaseAdmin.obterFirestoreAdmin, auth: firebaseAdmin.obterAuthAdmin, fetch: global.fetch,
+    key: process.env.NOTAS_DEV_API_KEY, empresa: process.env.NOTAS_DEV_EMPRESA_ID };
+  const app = express(); app.use('/crm/fiscal', fiscalRouter);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const base = `http://127.0.0.1:${server.address().port}/crm/fiscal/notas/zip?ids=`;
+  const email = 'contabilidade@example.test';
+  try {
+    firebaseAdmin.obterAuthAdmin = () => ({ verifyIdToken: async () => ({ uid: 'uid-fiscal', email, email_verified: true }) });
+    firebaseAdmin.obterFirestoreAdmin = () => ({ collection: () => ({ doc: () => ({ get: async () => ({ data: () => ({ active: true, email, role: 'contador' }) }) }) }) });
+    process.env.NOTAS_DEV_API_KEY = 'nmcp_fixture'; process.env.NOTAS_DEV_EMPRESA_ID = 'empresa-fixture';
+    const browserFetch = global.fetch;
+    const calls = [];
+    global.fetch = async (url, options) => {
+      assert.equal(new URL(url).host, 'notas.dev');
+      assert.equal(new URL(url).pathname, '/v1/notas/zip');
+      assert.equal(new URL(url).searchParams.get('formato'), 'ambos');
+      assert.equal(options.headers['X-Empresa-Id'], 'empresa-fixture');
+      calls.push(new URL(url).searchParams.get('ids'));
+      return new Response('PK-fixture', { headers: { 'Content-Type': 'application/zip' } });
+    };
+    const headers = { Authorization: 'Bearer fixture' };
+    assert.equal((await browserFetch(`${base}emissao`, { headers })).status, 400);
+    assert.equal(calls.length, 0);
+    const result = await browserFetch(`${base}12,12,17`, { headers });
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get('content-type'), 'application/zip');
+    assert.equal(result.headers.get('cache-control'), 'no-store');
+    assert.equal(await result.text(), 'PK-fixture');
+    assert.deepEqual(calls, ['12,17']);
+  } finally {
+    firebaseAdmin.obterFirestoreAdmin = before.db; firebaseAdmin.obterAuthAdmin = before.auth; global.fetch = before.fetch;
+    for (const [name, value] of [['NOTAS_DEV_API_KEY', before.key], ['NOTAS_DEV_EMPRESA_ID', before.empresa]]) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
     await new Promise(resolve => server.close(resolve));
   }
 });
