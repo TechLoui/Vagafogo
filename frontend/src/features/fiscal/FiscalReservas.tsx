@@ -141,7 +141,8 @@ export function FiscalReservas({ request, podeRevisar, refresh }: { request: Fis
             </div>}
             {['pendente', 'incerto', 'falha_emissor'].includes(nota.estado) && <button type="button" disabled={!!acao} onClick={() => void documento(nota)}><LuRefreshCw aria-hidden="true" /> Verificar</button>}
           </div>
-        </li>)}</ul> : <div className="fiscal-reserva-estado">{status(reserva.estado)}{reserva.motivo && <p>{reserva.motivo}</p>}</div>}
+        </li>)}</ul> : <div className="fiscal-reserva-estado">{status(reserva.estado)}
+          {reserva.motivo && (reserva.estado !== 'programada' || !reserva.agendadaPara) && <p>{reserva.motivo}</p>}</div>}
         {podeRevisar && reserva.estado === 'pendencia' && !reserva.cancelada && <RevisarReserva key={reserva.pendencia} request={request} reserva={reserva} onDone={recarregar} />}
       </article>)}
     </div> : !erro && <div className="fiscal-empty"><LuCalendarCheck aria-hidden="true" /><h3>{filtro ? 'Reserva fiscal não encontrada' : 'Nenhuma reserva nesta consulta'}</h3>

@@ -11,6 +11,7 @@ const PAGE_SIZE = 20;
 const INTERVAL = 30_000;
 const LEASE = 150_000;
 const formas = { PIX: 'pix', CREDIT_CARD: 'cartao_credito', DEBIT_CARD: 'cartao_debito', BOLETO: 'boleto' } as const;
+const dataHoraLocal = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
 const motivoRateioAntigo = 'Informe a parcela da trilha conforme o rateio aprovado. O restante será lançado no brunch.';
 const motivoVinculoAntigo = 'Informe o CNPJ da instituição e a autorização do comprovante em Revisar.';
 const motivoEndereco = 'Preencha o endereço fiscal, incluindo município e código IBGE.';
@@ -233,11 +234,19 @@ export async function listarReservasFiscais(antes: number, id?: string) {
     const [reservaSnap, ...notas] = await db.getAll(db.collection('reservas').doc(doc.id), ...(data.operacoes || []).map(id => db.collection('_fiscal_operacoes').doc(id)));
     const reserva = reservaSnap.data();
     const reavaliando = data.motivo === motivoRateioAntigo;
+    const agendamento = data.estado === 'programada' && typeof data.agendadaPara === 'number' && Number.isFinite(data.agendadaPara)
+      ? dataHoraLocal.format(data.agendadaPara) : undefined;
+    const documentos = notas.filter(nota => nota.exists).map(nota => {
+      const item = operacaoPublica(nota);
+      return agendamento && podeCorrigirPresencaReserva(nota.data(), doc.id, data.pagamentoId, item.centavos)
+        ? { ...item, motivo: `${item.motivo} Reenvio programado para ${agendamento}.` } : item;
+    });
     return { id: doc.id, pagoEm: data.pagoEm, estado: reavaliando ? 'aguardando' : data.estado,
-      motivo: reavaliando ? undefined : data.motivo, pendencia: campoDaPendencia(data), parcelas: data.parcelas, agendadaPara: data.agendadaPara,
+      motivo: reavaliando ? undefined : data.motivo ?? (agendamento && !documentos.length ? `Emissão programada para ${agendamento}.` : undefined),
+      pendencia: campoDaPendencia(data), parcelas: data.parcelas, agendadaPara: data.agendadaPara,
       nome: str(reserva?.nome), atividade: str(reserva?.atividade), data: str(reserva?.data, 10), horario: str(reserva?.horario, 15),
       centavos: centavosDaReserva(reserva?.valor), forma: str(reserva?.formaPagamento, 24), cancelada: reserva?.status !== 'pago',
-      documentos: notas.filter(nota => nota.exists).map(operacaoPublica) };
+      documentos };
   }));
   return { reservas: pagina, proximo: !id && snapshot.length > PAGE_SIZE ? antes + PAGE_SIZE : null };
 }
