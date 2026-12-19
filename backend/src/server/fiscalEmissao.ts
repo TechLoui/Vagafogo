@@ -1,5 +1,5 @@
 import type { Router, Request, Response } from 'express';
-import { exigirAdminFiscal, FISCAL_ACCESS_COLLECTION, fiscalEmail, obterIdentidadeFiscal } from '../middleware/fiscalAuth';
+import { exigirAdminFiscal, FISCAL_ACCESS_COLLECTION, fiscalEmail, obterIdentidadeFiscal, perfilDaEquipeFiscal } from '../middleware/fiscalAuth';
 import { obterAuthAdmin } from '../services/firebaseAdmin';
 import { lerCatalogoCPlug } from '../services/fiscalCatalogo';
 import { FiscalError, lerPreferencias, safeId } from '../services/fiscalDocument';
@@ -19,10 +19,15 @@ const validaId = (raw: unknown) => {
   if (!safeId(raw)) throw new FiscalError('Identificador inválido.');
   return raw;
 };
+const conferirGestaoDoPerfil = (res: Response, ...roles: ('admin_fiscal' | 'contador')[]) => {
+  if (obterIdentidadeFiscal(res).role !== 'admin' && roles.includes('admin_fiscal')) {
+    throw new FiscalError('Apenas um administrador da Vagafogo pode alterar alguém com perfil de administrador fiscal.', 403);
+  }
+};
 export function montarRotasEmissaoFiscal(router: Router) {
   router.get('/acessos', exigirAdminFiscal, wrap(async (_req, res) => {
     const snapshot = await dbFiscal().collection(FISCAL_ACCESS_COLLECTION).limit(100).get();
-    res.json({ acessos: snapshot.docs.map(doc => ({ uid: doc.id, email: doc.get('email'), ativo: doc.get('active') === true })) });
+    res.json({ acessos: snapshot.docs.map(doc => ({ uid: doc.id, email: doc.get('email'), ativo: doc.get('active') === true, role: perfilDaEquipeFiscal(doc.get('role')) })) });
   }));
   router.put('/acessos', exigirAdminFiscal, wrap(async (req, res) => {
     const auth = obterAuthAdmin();
@@ -30,6 +35,9 @@ export function montarRotasEmissaoFiscal(router: Router) {
     const email = fiscalEmail(req.body?.email);
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new FiscalError('Informe um e-mail válido.');
     const db = dbFiscal();
+    const requestedRole = req.body?.role;
+    if (requestedRole !== undefined && requestedRole !== 'admin_fiscal' && requestedRole !== 'contador') throw new FiscalError('Perfil fiscal inválido.');
+    if (requestedRole) conferirGestaoDoPerfil(res, requestedRole);
     let criado = false;
     const account = await auth.getUserByEmail(email).catch(async error => {
       if (error?.code !== 'auth/user-not-found') throw error;
@@ -48,16 +56,40 @@ export function montarRotasEmissaoFiscal(router: Router) {
     });
     if (account.disabled) throw new FiscalError('Esta conta está desativada.', 409);
     const ref = db.collection(FISCAL_ACCESS_COLLECTION).doc(account.uid);
-    const previous = (await ref.get()).data();
-    const verifyEmail = !criado && previous?.verifyEmail !== false;
-    await ref.set({ email, active: true, verifyEmail, changedBy: obterIdentidadeFiscal(res).uid, changedAt: Date.now() });
-    res.json({ uid: account.uid, email, ativo: true, criado, verificacaoPendente: verifyEmail && !account.emailVerified });
+    const result = await db.runTransaction(async tx => {
+      const previous = (await tx.get(ref)).data();
+      const previousRole = perfilDaEquipeFiscal(previous?.role);
+      const role = requestedRole ?? previousRole;
+      conferirGestaoDoPerfil(res, previousRole, role);
+      if (previous?.active === true && role !== previousRole) throw new FiscalError('Esta conta está ativa. Use Alterar perfil para mudar o acesso.', 409);
+      const verifyEmail = !criado && previous?.verifyEmail !== false;
+      tx.set(ref, { email, active: true, verifyEmail, role, changedBy: obterIdentidadeFiscal(res).uid, changedAt: Date.now() });
+      return { uid: account.uid, email, ativo: true, role, criado, verificacaoPendente: verifyEmail && !account.emailVerified };
+    });
+    res.json(result);
+  }));
+  router.patch('/acessos/:id', exigirAdminFiscal, wrap(async (req, res) => {
+    const role = req.body?.role;
+    if (role !== 'admin_fiscal' && role !== 'contador') throw new FiscalError('Perfil fiscal inválido.');
+    const db = dbFiscal();
+    const ref = db.collection(FISCAL_ACCESS_COLLECTION).doc(validaId(req.params.id));
+    await db.runTransaction(async tx => {
+      const current = (await tx.get(ref)).data();
+      if (!current?.active) throw new FiscalError('Acesso fiscal ativo não encontrado.', 404);
+      conferirGestaoDoPerfil(res, perfilDaEquipeFiscal(current.role), role);
+      tx.update(ref, { role, changedBy: obterIdentidadeFiscal(res).uid, changedAt: Date.now() });
+    });
+    res.json({ uid: ref.id, role });
   }));
   router.delete('/acessos/:id', exigirAdminFiscal, wrap(async (req, res) => {
-    const ref = dbFiscal().collection(FISCAL_ACCESS_COLLECTION).doc(validaId(req.params.id));
-    const snapshot = await ref.get();
-    if (!snapshot.exists) throw new FiscalError('Acesso fiscal não encontrado.', 404);
-    await ref.update({ active: false, changedBy: obterIdentidadeFiscal(res).uid, changedAt: Date.now() });
+    const db = dbFiscal();
+    const ref = db.collection(FISCAL_ACCESS_COLLECTION).doc(validaId(req.params.id));
+    await db.runTransaction(async tx => {
+      const current = (await tx.get(ref)).data();
+      if (!current) throw new FiscalError('Acesso fiscal não encontrado.', 404);
+      conferirGestaoDoPerfil(res, perfilDaEquipeFiscal(current.role));
+      tx.update(ref, { active: false, changedBy: obterIdentidadeFiscal(res).uid, changedAt: Date.now() });
+    });
     res.sendStatus(204);
   }));
   router.get('/rascunhos', wrap(async (_req, res) => {
@@ -126,7 +158,7 @@ export function montarRotasEmissaoFiscal(router: Router) {
     if (req.body?.confirmado !== true) throw new FiscalError('Confirme a revisão antes de enviar.');
     const token = validaId(req.body?.token);
     const identity = obterIdentidadeFiscal(res);
-    const id = await confirmarPrevia(token, identity.uid, identity.role === 'admin');
+    const id = await confirmarPrevia(token, identity.uid, identity.role !== 'contador');
     res.status(202).json({ id });
     void processarOperacaoFiscal(id).catch(() => undefined);
   }));

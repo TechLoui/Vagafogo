@@ -3,7 +3,9 @@ import { AccessAuthError, autenticarIdentidadeFirebase, responderErroAcesso, usu
 import { obterFirestoreAdmin } from '../services/firebaseAdmin';
 
 export const FISCAL_ACCESS_COLLECTION = '_fiscal_acessos';
-export type FiscalIdentity = { uid: string; email?: string; role: 'admin' | 'contador' };
+export type FiscalRole = 'admin' | 'admin_fiscal' | 'contador';
+export type FiscalIdentity = { uid: string; email?: string; role: FiscalRole };
+export const perfilDaEquipeFiscal = (role: unknown) => role === 'admin_fiscal' ? 'admin_fiscal' : 'contador';
 
 export const fiscalEmail = (value: unknown) => typeof value === 'string' ? value.trim().toLowerCase() : '';
 
@@ -22,7 +24,7 @@ export async function exigirAcessoFiscal(req: Request, res: Response, next: Next
     if (access?.active !== true || access.email !== email || (access.verifyEmail === true && !identity.emailVerified)) {
       throw new AccessAuthError(403, 'FISCAL_PERMISSION_REQUIRED', 'Esta conta ainda não tem acesso ao painel fiscal.');
     }
-    res.locals.fiscalIdentity = { uid: identity.uid, email, role: 'contador' } satisfies FiscalIdentity;
+    res.locals.fiscalIdentity = { uid: identity.uid, email, role: perfilDaEquipeFiscal(access.role) } satisfies FiscalIdentity;
     next();
   } catch (error) { responderErroAcesso(res, error); }
 }
@@ -34,7 +36,7 @@ export function obterIdentidadeFiscal(res: Response): FiscalIdentity {
 }
 
 export function exigirAdminFiscal(_req: Request, res: Response, next: NextFunction) {
-  if (obterIdentidadeFiscal(res).role !== 'admin') {
+  if (obterIdentidadeFiscal(res).role === 'contador') {
     responderErroAcesso(res, new AccessAuthError(403, 'FISCAL_ADMIN_REQUIRED', 'Apenas um administrador pode gerenciar os acessos fiscais.'));
     return;
   }

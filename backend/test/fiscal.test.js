@@ -45,7 +45,7 @@ test('rascunho preserva somente dados operacionais e rejeita versão antiga', ()
 test('contador autorizado consulta a área fiscal mas não gerencia acessos', async () => {
   const before = { db: firebaseAdmin.obterFirestoreAdmin, auth: firebaseAdmin.obterAuthAdmin };
   const email = 'contabilidade@example.test';
-  let active = true;
+  let active = true, role = 'contador';
   const app = express(); app.use('/crm/fiscal', fiscalRouter);
   const server = app.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
@@ -54,11 +54,13 @@ test('contador autorizado consulta a área fiscal mas não gerencia acessos', as
     firebaseAdmin.obterAuthAdmin = () => ({ verifyIdToken: async () => ({ uid: 'uid-fiscal', email, email_verified: true }) });
     firebaseAdmin.obterFirestoreAdmin = () => ({ collection: name => ({ doc: uid => ({ get: async () => ({ data: () => {
       assert.equal(name, '_fiscal_acessos'); assert.equal(uid, 'uid-fiscal');
-      return { active, email, verifyEmail: true };
+      return { active, email, verifyEmail: true, role };
     } }) }) }) });
     const headers = { Authorization: 'Bearer test-fiscal' };
     assert.deepEqual(await (await fetch(url + 'acesso', { headers })).json(), { uid: 'uid-fiscal', role: 'contador' });
     assert.equal((await fetch(url + 'acessos', { headers })).status, 403);
+    role = 'admin_fiscal';
+    assert.deepEqual(await (await fetch(url + 'acesso', { headers })).json(), { uid: 'uid-fiscal', role: 'admin_fiscal' });
     active = false;
     assert.equal((await fetch(url + 'acesso', { headers })).status, 403);
   } finally {
