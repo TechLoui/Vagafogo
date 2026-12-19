@@ -1,5 +1,5 @@
+import { FiscalGlyph } from './FiscalGlyph';
 import { useEffect, useRef, useState } from 'react';
-import { LuArrowRight, LuCircleAlert, LuCircleCheck, LuClock3, LuDownload, LuFileCode2, LuPencil, LuRefreshCw, LuX } from 'react-icons/lu';
 import { FiscalIcon } from './FiscalHeading';
 import type { FiscalRequest, ModeloFiscal } from './FiscalBalcao';
 import { baixarDocumentoFiscal, verificarOperacaoFiscal, type FormatoFiscal, type OperacaoFiscal } from './fiscalDocumentos';
@@ -114,15 +114,15 @@ export function FiscalEmissaoResultado({ request, retorno, modelo, modeloLabel, 
     : ['Aguardando autorização', tempoEsgotado ? 'A nota ainda está em processamento. Verifique a situação ou siga para Acompanhamento.' : 'O painel está consultando o retorno desta emissão.']);
   const error = retorno.tipo === 'erro' ? retorno.mensagem : operacao?.motivo;
   const tom = autorizada ? 'success' : (aguardando && retorno.tipo !== 'erro') || estado === 'incerto' || (retorno.tipo === 'erro' && retorno.fase === 'incerta') ? 'pending' : 'error';
-  const StatusIcon = tom === 'success' ? LuCircleCheck : tom === 'pending' ? LuClock3 : LuCircleAlert;
+  const statusArt = tom === 'success' ? 'approved' : estado === 'rejeitada' || estado === 'denegada' ? 'rejected' : tom === 'pending' ? 'pending' : 'alert';
   const filtro = operacao?.referenciaVenda || referencia || id;
 
   return <dialog ref={dialog} className="fiscal-result" data-status={tom} aria-labelledby="fiscal-result-title" aria-describedby="fiscal-result-detail"
     onCancel={event => { event.preventDefault(); if (!enviando) onClose(); }}>
     <div className="fiscal-result-head">
-      <FiscalIcon icon={StatusIcon} />
+      <FiscalIcon icon={statusArt} />
       <div aria-live="polite"><h2 id="fiscal-result-title">{titulo}</h2><p id="fiscal-result-detail">{detalhe}</p></div>
-      <button className="fiscal-result-close" type="button" aria-label="Fechar retorno da emissão" disabled={enviando} onClick={onClose}><LuX aria-hidden="true" /></button>
+      <button className="fiscal-result-close" type="button" aria-label="Fechar retorno da emissão" disabled={enviando} onClick={onClose}><FiscalGlyph art="close" /></button>
     </div>
     <dl className="fiscal-result-summary">
       <div><dt>Documento</dt><dd>{modeloLabel}</dd></div>
@@ -133,14 +133,14 @@ export function FiscalEmissaoResultado({ request, retorno, modelo, modeloLabel, 
     {error && <p className={tom === 'error' ? 'fiscal-alert' : 'fiscal-notice'}>{error}</p>}
     {erroAcao && <p className="fiscal-alert" role="alert">{erroAcao}</p>}
     {autorizada && operacao?.notaId && <div className="fiscal-result-downloads" role="group" aria-label="Arquivos da nota">
-      <button type="button" className="fiscal-primary" disabled={!!download} onClick={() => void baixar('pdf')}><LuDownload aria-hidden="true" /> {download === 'pdf' ? 'Baixando PDF…' : 'Baixar PDF'}</button>
-      <button type="button" disabled={!!download} onClick={() => void baixar('xml')}><LuFileCode2 aria-hidden="true" /> {download === 'xml' ? 'Baixando XML…' : 'Baixar XML'}</button>
+      <button type="button" className="fiscal-primary" disabled={!!download} onClick={() => void baixar('pdf')}><FiscalGlyph art="pdf" /> {download === 'pdf' ? 'Baixando PDF…' : 'Baixar PDF'}</button>
+      <button type="button" disabled={!!download} onClick={() => void baixar('xml')}><FiscalGlyph art="xml" /> {download === 'xml' ? 'Baixando XML…' : 'Baixar XML'}</button>
     </div>}
     {!enviando && <div className="fiscal-result-actions">
-      {corrigivel && <button type="button" onClick={onCorrigir}><LuPencil aria-hidden="true" /> Corrigir dados</button>}
-      {id && (aguardando || estado === 'incerto') && <button type="button" disabled={verificando} onClick={() => void verificar()}><LuRefreshCw aria-hidden="true" /> {verificando ? 'Verificando…' : 'Verificar situação'}</button>}
+      {corrigivel && <button type="button" onClick={onCorrigir}><FiscalGlyph art="edit" /> Corrigir dados</button>}
+      {id && (aguardando || estado === 'incerto') && <button type="button" disabled={verificando} onClick={() => void verificar()}><FiscalGlyph art="refresh" /> {verificando ? 'Verificando…' : 'Verificar situação'}</button>}
       {retorno.tipo === 'erro' && retorno.fase !== 'incerta' && <button type="button" onClick={onClose}>Voltar à nota</button>}
-      <button type="button" onClick={() => onAcompanhar(filtro)}>Ver acompanhamento <LuArrowRight aria-hidden="true" /></button>
+      <button type="button" onClick={() => onAcompanhar(filtro)}>Ver acompanhamento <FiscalGlyph art="forward" /></button>
     </div>}
   </dialog>;
 }

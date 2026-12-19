@@ -18,12 +18,38 @@ test('rotas fiscais negam acesso sem autenticação, inclusive documentos', asyn
       ...['status', 'acesso', 'acessos', 'rascunhos', 'notas', 'saldo', 'prontidao', 'notas/zip?ids=12', 'notas/1/xml', 'emissao/catalogo', 'emissao/documentos/nfce/1/pdf'].map(path => ['GET', path]),
       ['POST','emissao/previa'], ['POST','emissao/confirmar'], ['PUT','emissao/configuracao'], ['PUT','emissao/catalogo'], ['POST','emissao/pedidos/manual-123/verificar'],
       ['GET', 'emissao/caixa-teste/exemplo'], ['POST', 'emissao/caixa-teste/previa'], ['POST', 'emissao/caixa-teste/confirmar'],
+      ['GET', 'emissao/resumo?dias=7'],
     ]) {
       const response = await fetch(`http://127.0.0.1:${server.address().port}/crm/fiscal/${path}`, { method });
       assert.equal(response.status, 401, path);
       assert.equal((await response.json()).code, 'AUTH_REQUIRED');
     }
   } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('resumo fiscal agrega o período de Brasília e omite homologação e dados privados', async t => {
+  const { consultarResumoFiscal } = require('../dist/services/fiscalWorkflow');
+  const agora = Date.parse('2026-12-19T15:00:00Z');
+  const docs = [
+    { criadoEm: Date.parse('2026-12-19T02:59:59Z'), ambiente: 'producao', estado: 'autorizada', modelo: 'nfce', centavos: 12000 },
+    { criadoEm: Date.parse('2026-12-19T03:00:00Z'), ambiente: 'producao', estado: 'autorizada', modelo: 'nfse', centavos: 4000 },
+    { criadoEm: agora, ambiente: 'producao', estado: 'pendente', modelo: 'nfse', centavos: 9900 },
+    { criadoEm: agora, ambiente: 'producao', estado: 'rejeitada', modelo: 'nfce', centavos: 9000, notaId: 'privado' },
+    { criadoEm: agora, ambiente: 'homologacao', estado: 'autorizada', modelo: 'nfe', centavos: 8900 },
+  ];
+  const query = {
+    where(campo, operador, inicio) { assert.deepEqual([campo, operador, inicio], ['criadoEm', '>=', Date.parse('2026-12-13T03:00:00Z')]); return this; },
+    orderBy() { return this; }, select(...campos) { assert.ok(!campos.includes('notaId')); return this; }, limit() { return this; },
+    async get() { return { size: docs.length, docs: docs.map(data => ({ data: () => data })) }; },
+  };
+  t.mock.method(firebaseAdmin, 'obterFirestoreAdmin', () => ({ collection: () => query }));
+  const resumo = await consultarResumoFiscal(7, agora);
+  assert.equal(resumo.serie.length, 7);
+  assert.deepEqual(resumo.serie.at(-2), { data: '2026-12-18', autorizadas: 1, emProcessamento: 0, revisar: 0 });
+  assert.deepEqual(resumo.serie.at(-1), { data: '2026-12-19', autorizadas: 1, emProcessamento: 1, revisar: 1 });
+  assert.deepEqual(resumo.modelos, { nfce: 1, nfe: 0, nfse: 1 });
+  assert.equal(resumo.centavosAutorizados, 16000);
+  assert.doesNotMatch(JSON.stringify(resumo), /privado/);
 });
 
 const trib = { ncm: '21069090', cfop: '5101', csosn: '102', origem: '0', pis: '99', cofins: '99', cest: '' };

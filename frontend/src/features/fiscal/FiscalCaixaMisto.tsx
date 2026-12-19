@@ -1,10 +1,11 @@
+import { FiscalGlyph } from './FiscalGlyph';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { LuArrowLeft, LuArrowRight, LuCircleCheck, LuCreditCard, LuDownload, LuFileCode2, LuRefreshCw, LuShoppingBasket, LuTrash2 } from 'react-icons/lu';
 import { centavos, type Catalogo, type FiscalRequest, type ModeloFiscal } from './FiscalBalcao';
 import { FiscalApiError } from './fiscalApi';
 import { FiscalCatalogo } from './FiscalCatalogo';
 import { FiscalHeading, FiscalIcon } from './FiscalHeading';
 import { baixarDocumentoFiscal, verificarOperacaoFiscal, type FormatoFiscal, type OperacaoFiscal } from './fiscalDocumentos';
+import { FiscalSteps } from './FiscalSteps';
 
 type LinhaCaixa = { id: string; item: Catalogo; qtd: string; valor: string };
 type Previa = { token: string; centavos: number; documentos: { modelo: ModeloFiscal; centavos: number }[] };
@@ -20,7 +21,11 @@ const nomes = { nfse: 'NFS-e · entradas e serviços', nfce: 'NFC-e · produtos'
 const estados: Record<string, string> = { pronto: 'Na fila', enviando: 'Enviando', pendente: 'Aguardando autorização',
   autorizada: 'Autorizada', rejeitada: 'Rejeitada', falhou: 'Falha no envio', incerto: 'Envio a confirmar',
   cancelada: 'Cancelada', denegada: 'Denegada', falha_emissor: 'Falha no emissor' };
-const etapas = ['Itens', 'Pagamento', 'Documentos'];
+const etapas = [
+  { label: 'Itens', icon: 'basket', caption: 'Produtos e entradas' },
+  { label: 'Pagamento', icon: 'payment', caption: 'Revisão e simulação' },
+  { label: 'Documentos', icon: 'documents', caption: 'Notas e arquivos da venda' },
+] as const;
 const resposta = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 const mensagem = (error: unknown) => error instanceof Error ? error.message : 'A operação está temporariamente indisponível.';
 
@@ -151,12 +156,11 @@ export function FiscalCaixaMisto({ request, acompanhar }: { request: FiscalReque
   }
 
   return <section className="fiscal-box fiscal-wizard fiscal-caixa-misto" aria-labelledby={titulo}>
-    <div className="fiscal-section-title"><FiscalIcon icon={LuShoppingBasket} /><div>
+    <div className="fiscal-section-title"><FiscalIcon icon={etapas[etapa].icon} /><div>
       <h2 id={titulo} ref={heading} tabIndex={-1}>{['Itens da venda', 'Revisão do pagamento', 'Retorno dos documentos'][etapa]}</h2>
       <p>Homologação · pagamento simulado · documentos sem valor fiscal</p>
     </div></div>
-    <ol className="fiscal-wizard-steps" aria-label="Etapas da venda mista">{etapas.map((nome, indice) =>
-      <li key={nome} aria-current={etapa === indice ? 'step' : undefined}><span>{indice < etapa ? <LuCircleCheck aria-hidden="true" /> : indice + 1}</span>{nome}</li>)}</ol>
+    <FiscalSteps steps={etapas} current={etapa} label="Etapas da venda mista" />
     {erro && <p className="fiscal-alert" role="alert">{erro}</p>}
 
     {etapa === 0 && <form onSubmit={revisar}>
@@ -170,7 +174,7 @@ export function FiscalCaixaMisto({ request, acompanhar }: { request: FiscalReque
           <div><strong>{linha.item.descricao}</strong><small>{linha.item.perfil === 'trilha' ? 'Serviço · NFS-e' : 'Produto · NFC-e'}</small></div>
           <label>Qtd.<input type="number" required min="1" max="9999" step="1" value={linha.qtd} onChange={event => editar(linha.id, 'qtd', event.target.value)} /></label>
           <label>Unitário (R$)<input inputMode="decimal" required value={linha.valor} onChange={event => editar(linha.id, 'valor', event.target.value)} /></label>
-          <button type="button" aria-label={`Remover item ${index + 1}`} onClick={() => setLinhas(lista => lista.filter(item => item.id !== linha.id))}><LuTrash2 aria-hidden="true" /></button>
+          <button type="button" aria-label={`Remover item ${index + 1}`} onClick={() => setLinhas(lista => lista.filter(item => item.id !== linha.id))}><FiscalGlyph art="trash" /></button>
         </li>)}</ul>}
       </fieldset>
       <fieldset className="fiscal-stage-block"><legend>Forma de pagamento de teste</legend><label>Pagamento<select value={meio} onChange={event => setMeio(event.target.value as Meio)}>
@@ -179,7 +183,7 @@ export function FiscalCaixaMisto({ request, acompanhar }: { request: FiscalReque
       <dl className="fiscal-caixa-totais"><div><dt>Entradas · NFS-e</dt><dd>{money(totais.servico)}</dd></div>
         <div><dt>Produtos · NFC-e</dt><dd>{money(totais.produto)}</dd></div><div><dt>Total da venda</dt><dd>{money(totais.servico + totais.produto)}</dd></div></dl>
       <div className="fiscal-caixa-acoes"><button type="submit" className="fiscal-primary" disabled={busy || linhas.length < 2}>
-        {busy ? 'Preparando…' : 'Revisar venda'} <LuArrowRight aria-hidden="true" />
+        {busy ? 'Preparando…' : 'Revisar venda'} <FiscalGlyph art="forward" />
       </button></div>
     </form>}
 
@@ -190,23 +194,23 @@ export function FiscalCaixaMisto({ request, acompanhar }: { request: FiscalReque
       </dl>
       {recusado && <p className="fiscal-notice" role="status">Pagamento de teste recusado. A venda aguarda aprovação.</p>}
       <div className="fiscal-caixa-acoes">
-        <button type="button" disabled={busy || envioIncerto} onClick={() => { setEtapa(0); setErro(''); }}><LuArrowLeft aria-hidden="true" /> Voltar aos itens</button>
+        <button type="button" disabled={busy || envioIncerto} onClick={() => { setEtapa(0); setErro(''); }}><FiscalGlyph art="back" /> Voltar aos itens</button>
         <button type="button" disabled={busy || envioIncerto} onClick={() => void simular('recusado')}>Simular recusa</button>
-        <button className="fiscal-primary" type="button" disabled={busy} onClick={() => void simular('aprovado')}><LuCreditCard aria-hidden="true" />
+        <button className="fiscal-primary" type="button" disabled={busy} onClick={() => void simular('aprovado')}><FiscalGlyph art="payment" />
           {busy ? 'Consultando…' : envioIncerto ? 'Confirmar retorno da venda' : 'Simular aprovação e emitir'}
         </button>
       </div>
     </>}
 
     {etapa === 2 && <>
-      <FiscalHeading icon={LuCircleCheck} title="Pagamento de teste aprovado" detail={venda ? `${money(venda.centavos)} · ${meios[meio]} · ${venda.autorizacao}` : 'Consultando os documentos desta venda.'}
-        actions={<button type="button" disabled={!!acaoNota} onClick={() => { setErro(''); setReconsulta(value => value + 1); }}><LuRefreshCw aria-hidden="true" /> Atualizar</button>} />
+      <FiscalHeading icon="approved" title="Pagamento de teste aprovado" detail={venda ? `${money(venda.centavos)} · ${meios[meio]} · ${venda.autorizacao}` : 'Consultando os documentos desta venda.'}
+        actions={<button type="button" disabled={!!acaoNota} onClick={() => { setErro(''); setReconsulta(value => value + 1); }}><FiscalGlyph art="refresh" /> Atualizar</button>} />
       {venda && <><p className="fiscal-help">{venda.referenciaVenda}</p><ul className="fiscal-reserva-notas">{venda.documentos.map(nota => <li key={nota.id}>
         <div><strong>{nomes[nota.modelo]} · {money(nota.centavos)}</strong>{nota.motivo && <p>{nota.motivo}</p>}</div>
         <div className="fiscal-reserva-nota-acoes"><span className={`fiscal-badge fiscal-badge--${nota.estado === 'autorizada' ? 'emitida' : nota.estado}`}>{estados[nota.estado] || nota.estado}</span>
           {nota.estado === 'autorizada' && nota.notaId && <div className="fiscal-docs">
-            <button type="button" disabled={!!acaoNota} onClick={() => void acionarNota(nota, 'pdf')}><LuDownload aria-hidden="true" /> PDF</button>
-            <button type="button" disabled={!!acaoNota} onClick={() => void acionarNota(nota, 'xml')}><LuFileCode2 aria-hidden="true" /> XML</button>
+            <button type="button" disabled={!!acaoNota} onClick={() => void acionarNota(nota, 'pdf')}><FiscalGlyph art="pdf" /> PDF</button>
+            <button type="button" disabled={!!acaoNota} onClick={() => void acionarNota(nota, 'xml')}><FiscalGlyph art="xml" /> XML</button>
           </div>}
           {['pendente', 'incerto', 'falha_emissor'].includes(nota.estado) && <button type="button" disabled={!!acaoNota} onClick={() => void acionarNota(nota)}>Verificar</button>}
         </div>

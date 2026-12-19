@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { obterFirestoreAdmin } from './firebaseAdmin';
 import { consultarNotasDev, seriesProducaoNotasDev } from './notasDev';
-import { chaveAgendaFiscal } from './fiscalReservaAgenda';
+import { chaveAgendaFiscal, diaDaAgendaFiscal } from './fiscalReservaAgenda';
 import { Ambiente, configInicial, FiscalDoc, FiscalError, Modelo, montarDocumento, Preferencias, resource, safeId, str } from './fiscalDocument';
 import { conferirVersaoRascunho, fiscalDraftRef, lerReferenciaRascunho, type DraftLink } from './fiscalDrafts';
 import { verificarPagamentoReserva } from './fiscalReservaPagamento';
@@ -346,6 +346,32 @@ export async function listarOperacoes(antes: number) {
   if (antes) query = query.startAfter(antes);
   const result = (await query.get()).docs;
   return { operacoes: result.slice(0, 30).map(operacaoPublica), proximo: result.length > 30 ? result[29].get('criadoEm') : null };
+}
+
+export async function consultarResumoFiscal(dias: 7 | 30, agora = Date.now()) {
+  const janela = 86_400_000;
+  const hoje = Date.parse(diaDaAgendaFiscal(new Date(agora)));
+  const calendario = Array.from({ length: dias }, (_, indice) => new Date(hoje - (dias - 1 - indice) * janela).toISOString().slice(0, 10));
+  const inicio = Date.parse(`${calendario[0]}T00:00:00-03:00`);
+  const limite = 3000;
+  const operacoes = await dbFiscal().collection(FILA).where('criadoEm', '>=', inicio).orderBy('criadoEm', 'desc')
+    .select('criadoEm', 'ambiente', 'estado', 'modelo', 'centavos').limit(limite + 1).get();
+  const diario = new Map(calendario.map(data => [data, { data, autorizadas: 0, emProcessamento: 0, revisar: 0 }]));
+  const modelos = { nfce: 0, nfe: 0, nfse: 0 };
+  let centavosAutorizados = 0;
+  for (const nota of operacoes.docs.slice(0, limite)) {
+    const doc = nota.data() as Operacao;
+    if (doc.ambiente !== 'producao' || !Number.isFinite(doc.criadoEm) || doc.criadoEm > agora) continue;
+    const dia = diario.get(diaDaAgendaFiscal(new Date(doc.criadoEm)));
+    if (!dia) continue;
+    if (doc.estado === 'autorizada') {
+      dia.autorizadas++;
+      if (doc.modelo && Object.prototype.hasOwnProperty.call(modelos, doc.modelo)) modelos[doc.modelo]++;
+      if (Number.isSafeInteger(doc.centavos) && doc.centavos > 0) centavosAutorizados += doc.centavos;
+    } else if (['pronto', 'enviando', 'pendente'].includes(doc.estado)) dia.emProcessamento++;
+    else if (['rejeitada', 'falhou', 'denegada', 'incerto', 'falha_emissor'].includes(doc.estado)) dia.revisar++;
+  }
+  return { serie: [...diario.values()], modelos, centavosAutorizados, parcial: operacoes.size > limite };
 }
 
 export async function verificarOperacao(id: string) {

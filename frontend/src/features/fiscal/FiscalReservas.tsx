@@ -1,5 +1,5 @@
+import { FiscalGlyph } from './FiscalGlyph';
 import { useEffect, useState, type FormEvent } from 'react';
-import { LuCalendarCheck, LuCreditCard, LuDownload, LuFileCode2, LuFileText, LuRefreshCw, LuSearch, LuSettings2 } from 'react-icons/lu';
 import { FiscalHeading, FiscalIcon } from './FiscalHeading';
 import type { FiscalRequest } from './FiscalBalcao';
 import { baixarDocumentoFiscal, verificarOperacaoFiscal, type FormatoFiscal, type OperacaoFiscal } from './fiscalDocumentos';
@@ -43,7 +43,7 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
     finally { setSalvando(false); }
   }
   return <details className="fiscal-reserva-review">
-    <summary><LuSettings2 aria-hidden="true" /> Revisar emissão</summary>
+    <summary><FiscalGlyph art="settings" /> Revisar emissão</summary>
     <form onSubmit={salvar}>
       <p className="fiscal-help">O painel reaproveita os dados da reserva e do pagamento. Após resolver o aviso acima, selecione Reavaliar emissão.</p>
       {pendencia === 'competencia' && <fieldset className="fiscal-line">
@@ -61,7 +61,7 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
           inputMode={key === 'codigo_municipio' || key === 'cep' ? 'numeric' : undefined} value={endereco[key] || ''} onChange={e => setEndereco(current => ({ ...current, [key]: e.target.value }))} /></label>)}</div>
       </fieldset>}
       {erro && <p className="fiscal-alert" role="alert">{erro}</p>}
-      <button className="fiscal-primary" type="submit" disabled={salvando}><LuRefreshCw aria-hidden="true" /> {salvando ? 'Encaminhando…' : 'Reavaliar emissão'}</button>
+      <button className="fiscal-primary" type="submit" disabled={salvando}><FiscalGlyph art="refresh" /> {salvando ? 'Encaminhando…' : 'Reavaliar emissão'}</button>
     </form>
   </details>;
 }
@@ -105,23 +105,23 @@ export function FiscalReservas({ request, podeRevisar, refresh }: { request: Fis
     finally { setAcao(''); }
   }
   return <section className="fiscal-box fiscal-reservas" aria-labelledby="fiscal-reservas-title">
-    <FiscalHeading icon={LuCalendarCheck} id="fiscal-reservas-title" title="Notas das reservas"
+    <FiscalHeading icon="reservations" id="fiscal-reservas-title" title="Notas das reservas"
       detail="As reservas pagas e ativas geram notas no horário da visita. Acompanhe os documentos e eventuais pendências."
-      actions={<button type="button" disabled={consultando} onClick={recarregar}><LuRefreshCw aria-hidden="true" /> Atualizar</button>} />
+      actions={<button type="button" disabled={consultando} onClick={recarregar}><FiscalGlyph art="refresh" /> Atualizar</button>} />
     <form className="fiscal-filters fiscal-reserva-filtros" onSubmit={buscar}>
-      <label><span><LuSearch aria-hidden="true" /> Código interno da reserva</span><input type="search" value={busca} maxLength={60} onChange={e => setBusca(e.target.value)} placeholder="Cole o código da reserva" /></label>
-      <button type="submit" disabled={consultando}><LuSearch aria-hidden="true" /> Buscar</button>
+      <label><span><FiscalGlyph art="search" /> Código interno da reserva</span><input type="search" value={busca} maxLength={60} onChange={e => setBusca(e.target.value)} placeholder="Cole o código da reserva" /></label>
+      <button type="submit" disabled={consultando}><FiscalGlyph art="search" /> Buscar</button>
       {filtro && <button type="button" onClick={() => { setBusca(''); setFiltro(''); setOffset(0); }}>Limpar busca</button>}
     </form>
     {erro && <p className="fiscal-alert" role="alert">{erro}</p>}
     {consultando ? <p role="status">Consultando reservas…</p> : reservas.length ? <div className="fiscal-reserva-lista">
       {reservas.map(reserva => <article key={reserva.id} className="fiscal-reserva-card">
         <header>
-          <div className="fiscal-row-title"><FiscalIcon icon={LuCalendarCheck} /><div><h3>{reserva.atividade || 'Reserva'}</h3>
+          <div className="fiscal-row-title"><FiscalIcon icon="reservations" /><div><h3>{reserva.atividade || 'Reserva'}</h3>
             <p>{reserva.nome || 'Titular indisponível'}{reserva.data ? ` · ${dia(reserva.data)}` : ''}{reserva.horario ? ` às ${reserva.horario}` : ''}</p>
             <small className="fiscal-reserva-codigo">{reserva.id}</small></div></div>
           <div className="fiscal-reserva-pago"><strong>{money.format(reserva.centavos / 100)}</strong>
-            <small><LuCreditCard aria-hidden="true" /> {formas[reserva.forma] || 'Asaas'} · {dataHora.format(reserva.pagoEm)}</small></div>
+            <small><FiscalGlyph art="payment" /> {formas[reserva.forma] || 'Asaas'} · {dataHora.format(reserva.pagoEm)}</small></div>
         </header>
         {reserva.cancelada && <p className="fiscal-notice">A reserva mudou de situação. Confira os documentos já enviados.</p>}
         {!reserva.cancelada && reserva.estado === 'programada' && reserva.agendadaPara &&
@@ -132,20 +132,20 @@ export function FiscalReservas({ request, podeRevisar, refresh }: { request: Fis
             <div><dt>Trilha</dt><dd>{money.format(reserva.parcelas.trilha / 100)}</dd></div>
           </dl>}
         {reserva.documentos.length ? <ul className="fiscal-reserva-notas">{reserva.documentos.map(nota => <li key={nota.id}>
-          <div className="fiscal-row-title"><FiscalIcon icon={LuFileText} tone="blue" /><div><strong>{modelos[nota.modelo]}</strong>
+          <div className="fiscal-row-title"><FiscalIcon icon="documents" tone="blue" /><div><strong>{modelos[nota.modelo]}</strong>
             <small>{money.format(nota.centavos / 100)} · {nota.referenciaVenda}</small>{nota.motivo && <p>{nota.motivo}</p>}</div></div>
           <div className="fiscal-reserva-nota-acoes">{status(nota.estado)}
             {nota.notaId && ['autorizada', 'cancelada'].includes(nota.estado) && <div className="fiscal-docs">
-              <button type="button" disabled={!!acao} onClick={() => void documento(nota, 'pdf')}><LuDownload aria-hidden="true" /> PDF</button>
-              <button type="button" disabled={!!acao} onClick={() => void documento(nota, 'xml')}><LuFileCode2 aria-hidden="true" /> XML</button>
+              <button type="button" disabled={!!acao} onClick={() => void documento(nota, 'pdf')}><FiscalGlyph art="pdf" /> PDF</button>
+              <button type="button" disabled={!!acao} onClick={() => void documento(nota, 'xml')}><FiscalGlyph art="xml" /> XML</button>
             </div>}
-            {['pendente', 'incerto', 'falha_emissor'].includes(nota.estado) && <button type="button" disabled={!!acao} onClick={() => void documento(nota)}><LuRefreshCw aria-hidden="true" /> Verificar</button>}
+            {['pendente', 'incerto', 'falha_emissor'].includes(nota.estado) && <button type="button" disabled={!!acao} onClick={() => void documento(nota)}><FiscalGlyph art="refresh" /> Verificar</button>}
           </div>
         </li>)}</ul> : <div className="fiscal-reserva-estado">{status(reserva.estado)}
           {reserva.motivo && (reserva.estado !== 'programada' || !reserva.agendadaPara) && <p>{reserva.motivo}</p>}</div>}
         {podeRevisar && reserva.estado === 'pendencia' && !reserva.cancelada && <RevisarReserva key={reserva.pendencia} request={request} reserva={reserva} onDone={recarregar} />}
       </article>)}
-    </div> : !erro && <div className="fiscal-empty"><LuCalendarCheck aria-hidden="true" /><h3>{filtro ? 'Reserva fiscal não encontrada' : 'Nenhuma reserva nesta consulta'}</h3>
+    </div> : !erro && <div className="fiscal-empty"><FiscalGlyph art="reservations" /><h3>{filtro ? 'Reserva fiscal não encontrada' : 'Nenhuma reserva nesta consulta'}</h3>
       <p>{filtro ? 'Confira o código interno e se o pagamento entrou após a ativação do acompanhamento.' : 'Os novos pagamentos de reservas pelo Asaas aparecem aqui conforme são processados.'}</p></div>}
     {!consultando && (offset > 0 || proximo !== null) && <div className="fiscal-pagination">
       <button type="button" disabled={!offset} onClick={() => setOffset(value => Math.max(0, value - 20))}>Anterior</button>

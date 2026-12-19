@@ -35,3 +35,6 @@
   .fiscal-login .aff-auth-shell { max-width: 460px; border-radius: 21px 34px 21px 21px; }
   .fiscal-login-brand { margin-bottom: 19px; }
 }
+.fiscal-login .fiscal-glyph { width: 20px; height: 20px; object-fit: contain; vertical-align: middle; }
+.fiscal-login .aff-password-field input { padding-inline-end: 79px; }
+.fiscal-login .aff-password-field button { width: auto; padding-inline: 8px; font-size: .75rem; }

@@ -1,6 +1,5 @@
+import { FiscalGlyph } from './FiscalGlyph';
 import { useEffect, useState } from 'react';
-import { FaShieldAlt, FaCoins, FaArrowRight, FaFileAlt, FaDownload, FaSearch, FaClock } from 'react-icons/fa';
-import { LuArchive, LuCalendarDays, LuFileJson, LuFileSpreadsheet, LuFolderOpen, LuListChecks, LuPackageOpen, LuPlug, LuSettings2, LuSlidersHorizontal } from 'react-icons/lu';
 import { FiscalBalcao, FiscalRegras } from './FiscalBalcao';
 import { FiscalAcompanhamento } from './FiscalAcompanhamento';
 import { FiscalCaixaMisto } from './FiscalCaixaMisto';
@@ -11,6 +10,7 @@ import { requestFiscal as request, type FiscalRole } from './fiscalApi';
 import { FiscalRascunhos, type Draft } from './FiscalRascunhos';
 import { FiscalEquipe } from './FiscalEquipe';
 import { FiscalManual } from './FiscalManual';
+import { FiscalDashboard } from './FiscalDashboard';
 import { FiscalHeading, FiscalIcon } from './FiscalHeading';
 import './fiscal.css';
 import './fiscalPortal.css';
@@ -21,11 +21,11 @@ type Prontidao = { pronto: boolean; itens: { id: string; estado: string; titulo:
 type Certificado = { definido: boolean; validade: string | null; dias_restantes: number | null; status: string; cnpj?: string; razao_social?: string };
 const money = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const configSections = [
-  { id: 'fiscal-conexao', label: 'Conexão e créditos', icon: LuPlug },
-  { id: 'fiscal-prontidao', label: 'Preparação do emissor', icon: LuListChecks },
-  { id: 'fiscal-regras', label: 'Regras de emissão', icon: LuSettings2 },
-  { id: 'fiscal-catalogo', label: 'Catálogo CPlug', icon: LuPackageOpen },
-];
+  { id: 'fiscal-conexao', label: 'Conexão e créditos', icon: 'connection' },
+  { id: 'fiscal-prontidao', label: 'Preparação do emissor', icon: 'review' },
+  { id: 'fiscal-regras', label: 'Regras de emissão', icon: 'settings' },
+  { id: 'fiscal-catalogo', label: 'Catálogo CPlug', icon: 'catalog' },
+] as const;
 
 function salvarArquivo(blob: Blob, nome: string) {
   const url = URL.createObjectURL(blob), anchor = document.createElement('a');
@@ -126,8 +126,9 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
     const blob = new Blob(['\uFEFF' + rows.map(row => row.map(cell).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
     salvarArquivo(blob, `notas-vagafogo-pagina-${offset / 20 + 1}.csv`);
   }
-  return <FiscalPortalLayout section={section} pending={pending.length} loading={loading} role={role} expanded={expanded} onSection={navigate} onRefresh={() => setReload(v => v + 1)} onNewSale={openSale} onSignOut={onSignOut}>
-    {section === 'configuracao' && <div className="fiscal-company"><span><FaShieldAlt />{certificado?.razao_social || 'Fazenda Vagafogo'}{certificado?.cnpj && <small>CNPJ {certificado.cnpj}</small>}</span><small>{updatedAt ? `Consulta às ${updatedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : loading ? 'Consultando emissor…' : 'Consulta indisponível'}</small></div>}
+  return <FiscalPortalLayout section={section} pending={pending.length} loading={loading} role={role} expanded={expanded} onSection={navigate} onRefresh={() => setReload(v => v + 1)} onNewSale={openSale} onSignOut={onSignOut}
+    dashboard={section === 'resumo' && <FiscalDashboard request={request} expanded={expanded} reload={reload} navigate={navigate} />}>
+    {section === 'configuracao' && <div className="fiscal-company"><span><FiscalGlyph art="security" />{certificado?.razao_social || 'Fazenda Vagafogo'}{certificado?.cnpj && <small>CNPJ {certificado.cnpj}</small>}</span><small>{updatedAt ? `Consulta às ${updatedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : loading ? 'Consultando emissor…' : 'Consulta indisponível'}</small></div>}
     {section === 'configuracao' && <nav className="fiscal-jump-grid" aria-label="Partes da configuração fiscal">
       {configSections.map(({ id, label, icon }) => <a key={id} href={`#${id}`}><FiscalIcon icon={icon} /> <span>{label}</span></a>)}
     </nav>}
@@ -139,27 +140,27 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
     {section === 'acessos' && expanded && role !== 'contador' && <FiscalEquipe request={request} canManageAdmins={role === 'admin'} />}
     {error && <p role="alert" className="fiscal-alert">{error}</p>}
     {(section === 'resumo' || section === 'configuracao') && <section className="fiscal-content-group" id="fiscal-conexao" aria-labelledby="fiscal-conexao-title">
-      <FiscalHeading icon={LuPlug} id="fiscal-conexao-title" title={section === 'resumo' ? 'Situação do emissor' : 'Conexão e créditos'} />
+      <FiscalHeading icon="connection" id="fiscal-conexao-title" title={section === 'resumo' ? 'Situação do emissor' : 'Conexão e créditos'} />
       {loading ? <p role="status">Consultando integração fiscal…</p> : config && <>
         <div className="fiscal-cards">
-          <article><FiscalIcon icon={LuPlug} /><span>Conexão com o emissor</span><strong>{!config.configurado ? 'Aguardando configuração' : saldo !== null ? 'Conexão verificada' : 'Verificação indisponível'}</strong><small>{config.configurado ? (config.ambiente === 'teste' ? 'Teste · sem valor fiscal' : 'Ambiente de produção') : 'Credencial pendente no servidor'}</small></article>
-          <article><FiscalIcon icon={FaShieldAlt} tone="blue" /><span>Certificado A1</span><strong>{certificado ? (certificado.definido ? certificado.status === 'vencido' ? 'Vencido' : certificado.status === 'atencao' ? 'Próximo do vencimento' : 'Ativo' : 'Aguardando envio') : config.ambiente === 'teste' ? 'Dispensado no teste' : 'Não consultado'}</strong>{certificado?.validade && <small>Validade {Number.isNaN(Date.parse(certificado.validade)) ? certificado.validade : new Date(certificado.validade).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}{certificado.dias_restantes !== null ? ` · ${certificado.dias_restantes} dias restantes` : ''}</small>}<a href="https://notas.dev/app/certificado" target="_blank" rel="noopener noreferrer">Gerenciar certificado</a></article>
-          <article><FiscalIcon icon={FaCoins} tone="sand" /><span>Créditos disponíveis</span><strong className="fiscal-credit-value">{saldo ?? '—'}<small>{saldo !== null ? 'notas' : ''}</small></strong><small>{saldo === 0 ? 'Recarregue antes da próxima emissão' : 'Saldo consultado no Notas Dev'}</small><a href="https://notas.dev/app/pagamentos" target="_blank" rel="noopener noreferrer">Gerenciar créditos</a></article>
+          <article><FiscalIcon icon="connection" /><span>Conexão com o emissor</span><strong>{!config.configurado ? 'Aguardando configuração' : saldo !== null ? 'Conexão verificada' : 'Verificação indisponível'}</strong><small>{config.configurado ? (config.ambiente === 'teste' ? 'Teste · sem valor fiscal' : 'Ambiente de produção') : 'Credencial pendente no servidor'}</small></article>
+          <article><FiscalIcon icon="security" tone="blue" /><span>Certificado A1</span><strong>{certificado ? (certificado.definido ? certificado.status === 'vencido' ? 'Vencido' : certificado.status === 'atencao' ? 'Próximo do vencimento' : 'Ativo' : 'Aguardando envio') : config.ambiente === 'teste' ? 'Dispensado no teste' : 'Não consultado'}</strong>{certificado?.validade && <small>Validade {Number.isNaN(Date.parse(certificado.validade)) ? certificado.validade : new Date(certificado.validade).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}{certificado.dias_restantes !== null ? ` · ${certificado.dias_restantes} dias restantes` : ''}</small>}<a href="https://notas.dev/app/certificado" target="_blank" rel="noopener noreferrer">Gerenciar certificado</a></article>
+          <article><FiscalIcon icon="credits" tone="sand" /><span>Créditos disponíveis</span><strong className="fiscal-credit-value">{saldo ?? '—'}<small>{saldo !== null ? 'notas' : ''}</small></strong><small>{saldo === 0 ? 'Recarregue antes da próxima emissão' : 'Saldo consultado no Notas Dev'}</small><a href="https://notas.dev/app/pagamentos" target="_blank" rel="noopener noreferrer">Gerenciar créditos</a></article>
         </div>
         {!config.configurado && <p className="fiscal-notice">A conexão precisa ser ativada no servidor para consultar notas, certificado e saldo aqui.</p>}
       </>}
     </section>}
     {section === 'configuracao' && <section className="fiscal-box fiscal-checklist" id="fiscal-prontidao" aria-labelledby="fiscal-prontidao-title">
-      <FiscalHeading icon={LuListChecks} id="fiscal-prontidao-title" title="Preparação do emissor"
+      <FiscalHeading icon="review" id="fiscal-prontidao-title" title="Preparação do emissor"
         detail="Consulte os requisitos do Notas Dev para emissão de serviços. As regras de balcão têm aprovação própria abaixo."
-        actions={<a className="fiscal-action-link" href="https://notas.dev/app/configuracoes" target="_blank" rel="noopener noreferrer">Abrir cadastro no Notas Dev <FaArrowRight aria-hidden="true" /></a>} />
+        actions={<a className="fiscal-action-link" href="https://notas.dev/app/configuracoes" target="_blank" rel="noopener noreferrer">Abrir cadastro no Notas Dev <FiscalGlyph art="forward" /></a>} />
       {ready ? <ul>{ready.itens.map(item => <li key={item.id}><span className={`fiscal-badge fiscal-badge--${item.estado}`}>{item.estado === 'ok' ? 'Concluído' : item.estado === 'falta' ? 'Pendente' : 'Atenção'}</span><div><strong>{item.titulo}</strong><p>{item.detalhe}</p></div></li>)}</ul>
         : <p className="fiscal-help">{loading ? 'Consultando os requisitos…' : 'Não foi possível obter a situação dos requisitos neste ambiente.'}</p>}
     </section>}
     {section === 'resumo' && <div className="fiscal-overview">
       <article className="fiscal-box fiscal-readiness">
         <div className="fiscal-box-heading">
-          <div className="fiscal-section-title"><FiscalIcon icon={LuListChecks} /><h2>Preparação do emissor</h2></div>
+          <div className="fiscal-section-title"><FiscalIcon icon="review" /><h2>Preparação do emissor</h2></div>
           <span className="fiscal-progress-number">{ready ? `${complete}/${ready.itens.length}` : '—'}</span>
         </div>
         {ready && <div className="fiscal-progress" role="progressbar" aria-label="Preparação fiscal" aria-valuemin={0} aria-valuemax={ready.itens.length || 1} aria-valuenow={complete}>
@@ -168,34 +169,27 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
         <p>{ready ? (ready.pronto ? 'O checklist do emissor está completo.' : `${pending.length} ${pending.length === 1 ? 'pendência' : 'pendências'} no emissor.`) : 'Consulte a configuração fiscal para ver a situação do emissor.'}</p>
         <div className="fiscal-next-items">{pending.slice(0, 2).map(item => (
           <a href={`https://notas.dev/app/${item.id === 'creditos' ? 'pagamentos' : item.id === 'certificado' ? 'certificado' : 'configuracoes'}`} key={item.id} target="_blank" rel="noopener noreferrer">
-            <span><FaClock aria-hidden="true" />{item.titulo}</span><FaArrowRight aria-hidden="true" />
+            <span><FiscalGlyph art="pending" />{item.titulo}</span><FiscalGlyph art="forward" />
           </a>
         ))}</div>
-        <button className="fiscal-text-button" type="button" onClick={() => setSection('configuracao')}>Ver configuração fiscal <FaArrowRight aria-hidden="true" /></button>
-      </article>
-      <article className="fiscal-box fiscal-shortcuts">
-        <FiscalHeading icon={LuFolderOpen} title="Consultas e rascunhos" />
-        <button type="button" onClick={() => setSection('acompanhamento')}><FaFileAlt aria-hidden="true" /><span><strong>Acompanhar emissões</strong><small>Autorizações, rejeições, PDF e XML</small></span><FaArrowRight aria-hidden="true" /></button>
-        <button type="button" onClick={() => setSection('reservas')}><LuCalendarDays aria-hidden="true" /><span><strong>Consultar notas das reservas</strong><small>Pagamentos, documentos e pendências</small></span><FaArrowRight aria-hidden="true" /></button>
-        <button type="button" onClick={() => setSection('historico')}><FaSearch aria-hidden="true" /><span><strong>Histórico de serviços</strong><small>Consulte NFS-e por competência</small></span><FaArrowRight aria-hidden="true" /></button>
-        {expanded && <button type="button" onClick={() => setSection('rascunhos')}><LuFolderOpen aria-hidden="true" /><span><strong>Retomar rascunhos</strong><small>Vendas salvas pela equipe</small></span><FaArrowRight aria-hidden="true" /></button>}
+        <button className="fiscal-text-button" type="button" onClick={() => setSection('configuracao')}>Ver configuração fiscal <FiscalGlyph art="forward" /></button>
       </article>
     </div>}
     {section === 'configuracao' && <FiscalRegras request={request} refresh={reload} />}
     {section === 'historico' && <div className="fiscal-box fiscal-history fiscal-services" aria-busy={loading || historyLoading}>
-      <FiscalHeading icon={LuCalendarDays} title="Notas de serviço (NFS-e)" detail="Filtre por competência ou situação. Use a busca para localizar uma nota na página atual." />
+      <FiscalHeading icon="calendar" title="Notas de serviço (NFS-e)" detail="Filtre por competência ou situação. Use a busca para localizar uma nota na página atual." />
       <div className="fiscal-filters">
-        <label className="fiscal-search">Buscar nesta página<div><FaSearch aria-hidden="true" /><input type="search" aria-label="Buscar nesta página" placeholder="Número ou tomador" value={search} onChange={e => setSearch(e.target.value)} /></div></label>
-        <label><span><LuSlidersHorizontal aria-hidden="true" /> Situação</span><select value={status} onChange={e => { setStatus(e.target.value); setOffset(0); setSearch(''); }}><option value="">Todas</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-        <label><span><LuCalendarDays aria-hidden="true" /> Competência</span><input type="month" value={mes} onChange={e => { setMes(e.target.value); setOffset(0); setSearch(''); }} /></label>
+        <label className="fiscal-search">Buscar nesta página<div><FiscalGlyph art="search" /><input type="search" aria-label="Buscar nesta página" placeholder="Número ou tomador" value={search} onChange={e => setSearch(e.target.value)} /></div></label>
+        <label><span><FiscalGlyph art="filter" /> Situação</span><select value={status} onChange={e => { setStatus(e.target.value); setOffset(0); setSearch(''); }}><option value="">Todas</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+        <label><span><FiscalGlyph art="calendar" /> Competência</span><input type="month" value={mes} onChange={e => { setMes(e.target.value); setOffset(0); setSearch(''); }} /></label>
         <button type="button" onClick={() => { setMes(''); setStatus(''); setOffset(0); setSearch(''); }}>Limpar filtros</button>
       </div>
       <div className="fiscal-export-bar">
         <div><strong>Exportar resultados</strong><small>CSV com os dados exibidos. ZIP com PDF e XML das notas disponíveis nesta página.</small></div>
         <div className="fiscal-docs">
-          <button type="button" onClick={exportar} disabled={historyLoading || !visible.length}><LuFileSpreadsheet aria-hidden="true" /> Exportar página CSV</button>
+          <button type="button" onClick={exportar} disabled={historyLoading || !visible.length}><FiscalGlyph art="sheet" /> Exportar página CSV</button>
           <button type="button" onClick={() => void baixar(`notas/zip?${new URLSearchParams({ ids: documentIds.join(',') })}`, `nfse-vagafogo-pagina-${offset / 20 + 1}.zip`, 'zip')}
-            disabled={historyLoading || !!download || !documentIds.length}><LuArchive aria-hidden="true" /> {download === 'zip' ? 'Preparando ZIP…' : 'Baixar PDF e XML em ZIP'}</button>
+            disabled={historyLoading || !!download || !documentIds.length}><FiscalGlyph art="download" /> {download === 'zip' ? 'Preparando ZIP…' : 'Baixar PDF e XML em ZIP'}</button>
         </div>
       </div>
       {visible.length > 0 && <div className="fiscal-table"><table role="table" aria-label="Resultados de notas de serviço"><thead role="rowgroup"><tr role="row"><th scope="col">Nota</th><th scope="col">Tomador</th><th scope="col">Competência</th><th scope="col">Valor</th><th scope="col">Situação</th><th scope="col">Documentos</th></tr></thead>
@@ -206,16 +200,16 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
           <td role="cell" data-label="Valor">{n.valor != null && Number.isFinite(Number(n.valor)) ? money(Number(n.valor)) : '—'}</td>
           <td role="cell" data-label="Situação"><div><span className={`fiscal-badge fiscal-badge--${n.status}`}>{statuses[n.status] || n.status}</span>{n.erro && <p>{n.erro}</p>}</div></td>
           <td role="cell" data-label="Documentos">{['emitida', 'cancelada'].includes(n.status) ? <div className="fiscal-docs">
-            <button type="button" aria-label={`Baixar PDF da nota ${n.nfse_numero || n.nota_id}`} disabled={!!download} onClick={() => void baixar(`notas/${n.nota_id}/danfse`, `nfse-${n.nota_id}.pdf`)}><FaDownload aria-hidden="true" /> PDF</button>
-            <button type="button" aria-label={`Baixar XML da nota ${n.nfse_numero || n.nota_id}`} disabled={!!download} onClick={() => void baixar(`notas/${n.nota_id}/xml`, `nfse-${n.nota_id}.xml`)}><LuFileJson aria-hidden="true" /> XML</button>
+            <button type="button" aria-label={`Baixar PDF da nota ${n.nfse_numero || n.nota_id}`} disabled={!!download} onClick={() => void baixar(`notas/${n.nota_id}/danfse`, `nfse-${n.nota_id}.pdf`)}><FiscalGlyph art="pdf" /> PDF</button>
+            <button type="button" aria-label={`Baixar XML da nota ${n.nfse_numero || n.nota_id}`} disabled={!!download} onClick={() => void baixar(`notas/${n.nota_id}/xml`, `nfse-${n.nota_id}.xml`)}><FiscalGlyph art="xml" /> XML</button>
           </div> : '—'}</td>
         </tr>)}</tbody></table></div>}
       {historyError && <p role="alert" className="fiscal-alert">{historyError}</p>}
       {historyLoading && <p role="status" className="fiscal-help">Consultando notas de serviço…</p>}
-      {!loading && !historyLoading && !historyError && visible.length === 0 && <div className="fiscal-empty"><FaFileAlt /><h3>Nenhuma nota nesta consulta</h3><p>{!connected ? 'O histórico aparecerá após conectar o emissor.' : 'Ajuste os filtros ou consulte outra página para encontrar documentos.'}</p></div>}
+      {!loading && !historyLoading && !historyError && visible.length === 0 && <div className="fiscal-empty"><FiscalGlyph art="documents" /><h3>Nenhuma nota nesta consulta</h3><p>{!connected ? 'O histórico aparecerá após conectar o emissor.' : 'Ajuste os filtros ou consulte outra página para encontrar documentos.'}</p></div>}
       <div className="fiscal-pagination"><small>{visible.length} {visible.length === 1 ? 'nota exibida' : 'notas exibidas'} · até 20 por página</small><button disabled={historyLoading || offset === 0} onClick={() => { setOffset(v => Math.max(0, v - 20)); setSearch(''); }}>Anterior</button><span>Página {offset / 20 + 1}</span><button disabled={historyLoading || notas.length < 20} onClick={() => { setOffset(v => v + 20); setSearch(''); }}>Próxima</button></div>
     </div>}
     {section === 'ajuda' && <FiscalManual />}
-    <footer className="fiscal-page-footer"><span><FaShieldAlt aria-hidden="true" /> Acesso restrito à equipe autorizada</span><span>Emissão e custódia do A1 pelo Notas Dev</span></footer>
+    <footer className="fiscal-page-footer"><span><FiscalGlyph art="security" /> Acesso restrito à equipe autorizada</span><span>Emissão e custódia do A1 pelo Notas Dev</span></footer>
   </FiscalPortalLayout>;
 }

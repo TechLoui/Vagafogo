@@ -1,5 +1,5 @@
+import { FiscalGlyph } from './FiscalGlyph';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
-import { FaPlus, FaSearch } from 'react-icons/fa';
 import type { Catalogo } from './FiscalBalcao';
 
 const normalizar = (texto: string) => texto.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
@@ -60,7 +60,7 @@ export function FiscalCatalogo({ itens, trilha, limite, onAdd }: {
     }}>
       <label htmlFor={id}>Item do catálogo</label>
       <div className="fiscal-catalog-input">
-        <FaSearch aria-hidden="true" />
+        <FiscalGlyph art="search" />
         <input id={id} ref={campo} type="text" role="combobox" aria-autocomplete="list" aria-expanded={aberto}
           aria-controls={aberto ? listaId : undefined} aria-activedescendant={aberto && resultados[ativo] ? `${listaId}-${ativo}` : undefined}
           placeholder="Digite o nome ou código" autoComplete="off" value={busca}
@@ -84,6 +84,6 @@ export function FiscalCatalogo({ itens, trilha, limite, onAdd }: {
       if (!selecionado) return;
       onAdd(selecionado);
       setBusca(''); setCodigo(''); setAberto(false); setAtivo(-1);
-    }}><FaPlus aria-hidden="true" /> {trilha ? 'Usar item' : 'Adicionar item'}</button>
+    }}><FiscalGlyph art="add" /> {trilha ? 'Usar item' : 'Adicionar item'}</button>
   </div>;
 }

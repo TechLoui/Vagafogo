@@ -9,6 +9,7 @@ import heroImage from '../assets/hero/hero-1-800.webp';
 import fiscalHero from '../assets/fiscal/banner-painel.webp';
 import fiscalLogo from '../assets/home-icons/vagafogo-horizontal-black-v1.png';
 import { accessArt } from '../features/fiscal/fiscalArtwork';
+import { FiscalGlyph } from '../features/fiscal/FiscalGlyph';
 import { FISCAL_PORTAL_PATH } from '../features/fiscal/fiscalNavigation';
 import '../features/affiliates/Affiliate.css';
 import '../features/fiscal/fiscalLogin.css';
@@ -44,7 +45,7 @@ export function LoginAdmin({ fiscal = false }: { fiscal?: boolean }) {
     <main className={`aff-auth-page aff-auth-page--login aff-auth-page--admin${fiscal ? ' fiscal-login' : ''}`} id="conteudo-principal" tabIndex={-1}>
       <div className="aff-auth-shell">
         <aside className="aff-auth-story" style={{ backgroundImage: `linear-gradient(180deg, ${fiscal ? '#18302225, #112d20ed' : '#33241722, #2d2112ed'}), url(${fiscal ? fiscalHero : heroImage})` }}>
-          <span className="aff-eyebrow"><FaLeaf aria-hidden="true" /> {fiscal ? 'Gestão fiscal' : 'Gestão Vagafogo'}</span>
+          <span className="aff-eyebrow">{fiscal ? <><FiscalGlyph art="issue" /> Gestão fiscal</> : <><FaLeaf aria-hidden="true" /> Gestão Vagafogo</>}</span>
           <div>{fiscal ? <h2>Notas fiscais da Vagafogo</h2> : <><h2>Reservas em um só lugar.</h2><p>Agenda, atendimento e organização de cada visita.</p></>}</div>
         </aside>
         <section className="aff-auth-card" aria-labelledby="admin-login-title">
@@ -59,10 +60,10 @@ export function LoginAdmin({ fiscal = false }: { fiscal?: boolean }) {
           <form className="aff-form" onSubmit={(event) => void submit(event)} aria-busy={busy || authLoading}>
             {error && <p className="aff-alert aff-alert--error" id="admin-login-error" role="alert">{error}</p>}
             <label>{fiscal ? 'E-mail' : 'E-mail do administrador'}<input type="email" autoComplete="username" autoCapitalize="none" spellCheck={false} value={email} onChange={(event) => { setEmail(event.target.value); setError(''); }} aria-invalid={Boolean(error)} aria-describedby={error ? 'admin-login-error' : undefined} required /></label>
-            <div className="aff-field"><label htmlFor="admin-password">Senha</label><div className="aff-password-field"><input id="admin-password" ref={passwordRef} type={visible ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(event) => { setPassword(event.target.value); setError(''); }} aria-invalid={Boolean(error)} aria-describedby={error ? 'admin-login-error' : undefined} required /><button type="button" aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'} aria-pressed={visible} onClick={() => setVisible((value) => !value)}>{visible ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}</button></div></div>
-            <button type="submit" className="aff-button" disabled={busy || authLoading}>{authLoading ? 'Verificando acesso…' : busy ? 'Entrando…' : <>Entrar no painel <FaArrowRight aria-hidden="true" /></>}</button>
+            <div className="aff-field"><label htmlFor="admin-password">Senha</label><div className="aff-password-field"><input id="admin-password" ref={passwordRef} type={visible ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(event) => { setPassword(event.target.value); setError(''); }} aria-invalid={Boolean(error)} aria-describedby={error ? 'admin-login-error' : undefined} required /><button type="button" aria-label={visible ? 'Ocultar senha' : 'Mostrar senha'} aria-pressed={visible} onClick={() => setVisible((value) => !value)}>{fiscal ? (visible ? 'Ocultar' : 'Mostrar') : visible ? <FaEyeSlash aria-hidden="true" /> : <FaEye aria-hidden="true" />}</button></div></div>
+            <button type="submit" className="aff-button" disabled={busy || authLoading}>{authLoading ? 'Verificando acesso…' : busy ? 'Entrando…' : <>Entrar no painel {fiscal ? '→' : <FaArrowRight aria-hidden="true" />}</>}</button>
           </form>
-          <p className="aff-help"><FaLock aria-hidden="true" /> Acesso restrito à equipe autorizada.</p>
+          <p className="aff-help">{fiscal ? <FiscalGlyph art="security" /> : <FaLock aria-hidden="true" />} Acesso restrito à equipe autorizada.</p>
         </section>
       </div>
     </main>

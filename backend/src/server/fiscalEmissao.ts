@@ -3,7 +3,7 @@ import { exigirAdminFiscal, FISCAL_ACCESS_COLLECTION, fiscalEmail, obterIdentida
 import { obterAuthAdmin } from '../services/firebaseAdmin';
 import { lerCatalogoCPlug } from '../services/fiscalCatalogo';
 import { digits, documentoValido, FiscalError, lerPreferencias, safeId, str, validarEndereco } from '../services/fiscalDocument';
-import { confirmarCaixaTeste, consultarCaixaTeste, criarPreviaCaixaTeste, confirmarPrevia, configFiscal, configRef, criarPrevia, dbFiscal, lerConfig,
+import { confirmarCaixaTeste, consultarCaixaTeste, consultarResumoFiscal, criarPreviaCaixaTeste, confirmarPrevia, configFiscal, configRef, criarPrevia, dbFiscal, lerConfig,
   listarOperacoes, processarOperacaoFiscal, verificarOperacao } from '../services/fiscalWorkflow';
 import { consultarNotasDev, seriesProducaoNotasDev } from '../services/notasDev';
 import { fiscalDraftRef, listarRascunhos, salvarRascunho, excluirRascunho } from '../services/fiscalDrafts';
@@ -151,6 +151,11 @@ export function montarRotasEmissaoFiscal(router: Router) {
     const antes = req.query.antes === undefined ? 0 : Number(req.query.antes);
     if (!Number.isSafeInteger(antes) || antes < 0) throw new FiscalError('Página inválida.');
     res.json(await listarOperacoes(antes));
+  }));
+  router.get('/emissao/resumo', wrap(async (req, res) => {
+    const dias = req.query.dias === undefined ? '7' : req.query.dias;
+    if (dias !== '7' && dias !== '30') throw new FiscalError('Escolha um período de 7 ou 30 dias.');
+    res.json(await consultarResumoFiscal(dias === '7' ? 7 : 30));
   }));
   router.get('/emissao/reservas', wrap(async (req, res) => {
     const offset = req.query.offset === undefined ? 0 : Number(req.query.offset);

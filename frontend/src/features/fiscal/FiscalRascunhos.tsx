@@ -1,6 +1,5 @@
+import { FiscalGlyph } from './FiscalGlyph';
 import { useEffect, useState } from 'react';
-import { FaArrowRight, FaFileAlt, FaPlus, FaTrashAlt } from 'react-icons/fa';
-import { LuFolderOpen, LuRefreshCw, LuSlidersHorizontal } from 'react-icons/lu';
 import { FiscalHeading, FiscalIcon } from './FiscalHeading';
 import type { FiscalRequest, ModeloFiscal, Linha } from './FiscalBalcao';
 import { fiscalProfiles, type FiscalProfile } from './fiscalProfiles';
@@ -48,20 +47,20 @@ export function FiscalRascunhos({ request, onOpen, onNew }: { request: FiscalReq
   }
   const shown = items?.filter(item => !filter || item.perfil === filter) ?? [];
   return <section className="fiscal-box fiscal-drafts" aria-labelledby="fiscal-drafts-title">
-    <FiscalHeading icon={LuFolderOpen} id="fiscal-drafts-title" title="Vendas salvas para continuar"
+    <FiscalHeading icon="draft" id="fiscal-drafts-title" title="Vendas salvas para continuar"
       detail="A equipe pode retomar uma venda salva e preencher os dados do cliente e do comprovante ao concluir."
-      actions={<button type="button" className="fiscal-primary" onClick={onNew}><FaPlus aria-hidden="true" /> Nova nota</button>} />
+      actions={<button type="button" className="fiscal-primary" onClick={onNew}><FiscalGlyph art="add" /> Nova nota</button>} />
     <div className="fiscal-control-panel fiscal-draft-tools" role="group" aria-label="Filtros de rascunhos">
-      <label><span><LuSlidersHorizontal aria-hidden="true" /> Tipo de venda</span><select value={filter} onChange={event => setFilter(event.target.value)}><option value="">Todos os tipos</option>{fiscalProfiles.map(profile => <option key={profile.id} value={profile.id}>{profile.title}</option>)}</select></label>
-      <button type="button" onClick={() => { setError(''); setReload(value => value + 1); }}><LuRefreshCw aria-hidden="true" /> Atualizar</button></div>
+      <label><span><FiscalGlyph art="filter" /> Tipo de venda</span><select value={filter} onChange={event => setFilter(event.target.value)}><option value="">Todos os tipos</option>{fiscalProfiles.map(profile => <option key={profile.id} value={profile.id}>{profile.title}</option>)}</select></label>
+      <button type="button" onClick={() => { setError(''); setReload(value => value + 1); }}><FiscalGlyph art="refresh" /> Atualizar</button></div>
     {error && <p className="fiscal-alert" role="alert">{error}</p>}
     {items === null && !error && <p role="status">Carregando rascunhos…</p>}
     {items !== null && (shown.length ? <><p className="fiscal-result-count" role="status">{shown.length} {shown.length === 1 ? 'rascunho encontrado' : 'rascunhos encontrados'}</p><div className="fiscal-operation-list">{shown.map(item => <article key={item.id} className="fiscal-operation fiscal-draft-row">
-      <div className="fiscal-row-title"><FiscalIcon icon={LuFolderOpen} tone="sand" /><div><strong>{fiscalProfiles.find(profile => profile.id === item.perfil)?.title || item.perfil}</strong><small>{item.referenciaVenda || 'Sem referência'} · {item.modelo.toUpperCase()}</small><small>Salvo em {date.format(item.atualizadoEm)}</small></div></div>
+      <div className="fiscal-row-title"><FiscalIcon icon="draft" tone="sand" /><div><strong>{fiscalProfiles.find(profile => profile.id === item.perfil)?.title || item.perfil}</strong><small>{item.referenciaVenda || 'Sem referência'} · {item.modelo.toUpperCase()}</small><small>Salvo em {date.format(item.atualizadoEm)}</small></div></div>
       <div><strong>{money.format(item.centavos / 100)}</strong><small className="fiscal-tag" data-environment={item.ambiente}>{item.ambiente === 'producao' ? 'Produção' : 'Homologação'}</small></div>
       <div className="fiscal-draft-actions">{confirm === item.id ? <><button type="button" disabled={!!busy} onClick={() => void remove(item)}>Excluir rascunho</button><button type="button" disabled={!!busy} onClick={() => setConfirm('')}>Cancelar</button></> : <>
-        <button type="button" disabled={!!busy} onClick={() => void open(item.id)}>Retomar <FaArrowRight aria-hidden="true" /></button><button type="button" disabled={!!busy} aria-label="Excluir rascunho" onClick={() => setConfirm(item.id)}><FaTrashAlt aria-hidden="true" /></button>
+        <button type="button" disabled={!!busy} onClick={() => void open(item.id)}>Retomar <FiscalGlyph art="forward" /></button><button type="button" disabled={!!busy} aria-label="Excluir rascunho" onClick={() => setConfirm(item.id)}><FiscalGlyph art="trash" /></button>
       </>}</div>
-    </article>)}</div></> : <div className="fiscal-empty"><FaFileAlt aria-hidden="true" /><h3>Nenhum rascunho nesta seleção</h3><p>Use Salvar rascunho durante a emissão para continuar depois.</p></div>)}
+    </article>)}</div></> : <div className="fiscal-empty"><FiscalGlyph art="documents" /><h3>Nenhum rascunho nesta seleção</h3><p>Use Salvar rascunho durante a emissão para continuar depois.</p></div>)}
   </section>;
 }

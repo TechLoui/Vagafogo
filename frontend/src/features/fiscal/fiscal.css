@@ -34,7 +34,7 @@
 .fiscal-catalog-field { position: relative; min-width: 0; }
 .fiscal-catalog-field label { display: block; margin-bottom: 5px; }
 .fiscal-catalog-input { position: relative; }
-.fiscal-catalog-input > svg { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--f-accent, #245440); pointer-events: none; }
+.fiscal-catalog-input > .fiscal-glyph { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: var(--f-accent, #245440); pointer-events: none; }
 .fiscal .fiscal-catalog-input input { padding-inline-start: 36px; font-size: 1rem; }
 .fiscal-catalog-popup {
   position: absolute; z-index: 3; inset: calc(100% + 4px) 0 auto;
@@ -410,7 +410,7 @@
   background: #12563e;
   text-decoration: none;
 }
-.fiscal-primary svg {
+.fiscal-primary .fiscal-glyph {
   font-size: 10px;
 }
 .fiscal-header-actions > button {
@@ -637,10 +637,10 @@
   align-items: center;
   gap: 10px;
 }
-.fiscal-next-items a > svg {
+.fiscal-next-items a > .fiscal-glyph {
   font-size: 10px;
 }
-.fiscal-next-items a > span > svg {
+.fiscal-next-items a > span > .fiscal-glyph {
   color: #ab8547;
 }
 .fiscal .fiscal-text-button {
@@ -666,7 +666,7 @@
   background: transparent;
   gap: 14px;
 }
-.fiscal-shortcuts > button > svg:first-child {
+.fiscal-shortcuts > button > .fiscal-glyph:first-child {
   width: 34px;
   height: 34px;
   background: var(--f-soft);
@@ -691,7 +691,7 @@
   font-size: 11px;
   margin-top: 3px;
 }
-.fiscal-shortcuts > button > svg:last-child {
+.fiscal-shortcuts > button > .fiscal-glyph:last-child {
   font-size: 10px;
   color: var(--f-muted);
 }
@@ -799,7 +799,7 @@
   background: var(--f-surface);
   padding-left: 12px;
 }
-.fiscal-search svg {
+.fiscal-search .fiscal-glyph {
   font-size: 11px;
 }
 .fiscal .fiscal-search input {
@@ -873,7 +873,7 @@
   justify-content: center;
   gap: 10px;
 }
-.fiscal-empty > svg {
+.fiscal-empty > .fiscal-glyph {
   color: var(--f-muted);
   opacity: .5;
   font-size: 24px;

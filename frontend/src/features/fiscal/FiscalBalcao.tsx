@@ -1,12 +1,12 @@
+import { FiscalGlyph } from './FiscalGlyph';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { FaArrowLeft, FaArrowRight, FaCheckCircle, FaFileInvoice, FaPlus, FaTrashAlt } from 'react-icons/fa';
-import { LuFileCheck2, LuFingerprint, LuListChecks, LuPackageOpen, LuReceiptText, LuSettings2, LuShieldCheck, LuStore, LuUpload, LuWallet } from 'react-icons/lu';
 import { fiscalProfiles, type FiscalProfile } from './fiscalProfiles';
 import type { Draft, DraftLink } from './FiscalRascunhos';
 import { FiscalHeading, FiscalIcon } from './FiscalHeading';
 import { FiscalCatalogo } from './FiscalCatalogo';
 import { FiscalApiError } from './fiscalApi';
 import { FiscalEmissaoResultado, type RetornoEmissao } from './FiscalEmissaoResultado';
+import { FiscalSteps } from './FiscalSteps';
 
 export type FiscalRequest = (path: string, init?: RequestInit) => Promise<Response>;
 export type ModeloFiscal = 'nfse' | 'nfce' | 'nfe';
@@ -40,10 +40,10 @@ const gerarLinha = (perfil: PerfilProduto): Linha => ({
   preco: '', quantidade: '1', unidade: 'UN', ncm: '', cfop: '', csosn: '', origem: '', pis: '', cofins: '', cest: '',
 });
 const etapasEmissao = [
-  { label: 'Venda', title: 'Itens e valores', icon: LuReceiptText, detalhe: 'Escolha o tipo de venda e informe o valor cobrado no balcão.' },
-  { label: 'Dados fiscais', title: 'Cliente e dados fiscais', icon: LuFingerprint, detalhe: 'Preencha os dados exigidos para o modelo escolhido.' },
-  { label: 'Revisão', title: 'Revisão da nota', icon: LuFileCheck2, detalhe: 'Confira os itens, o total e o ambiente antes de enviar.' },
-];
+  { label: 'Venda', title: 'Itens e valores', icon: 'sale', caption: 'Itens, quantidades e preços', detalhe: 'Escolha o tipo de venda e informe o valor cobrado no balcão.' },
+  { label: 'Dados fiscais', title: 'Cliente e dados fiscais', icon: 'identity', caption: 'Cliente e forma de pagamento', detalhe: 'Preencha os dados exigidos para o modelo escolhido.' },
+  { label: 'Revisão', title: 'Revisão da nota', icon: 'review', caption: 'Confira antes de emitir', detalhe: 'Confira os itens, o total e o ambiente antes de enviar.' },
+] as const;
 
 export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial = 'balcao', draft, draftEnabled, podeEmitirOficial = true }:
   { request: FiscalRequest; acompanhar: (filtro?: string) => void; regras: () => void; saldo: number | null; perfilInicial?: Perfil; draft?: Draft; draftEnabled?: boolean; podeEmitirOficial?: boolean }) {
@@ -184,16 +184,14 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
     <div className="fiscal-box-heading">
       <div className="fiscal-section-title"><FiscalIcon icon={step.icon} /><div><h2 ref={wizardHeading} tabIndex={-1}>{step.title}</h2><p>{step.detalhe}</p></div></div>
     </div>
-    <ol className="fiscal-wizard-steps" aria-label="Etapas da emissão">
-      {etapasEmissao.map(({ label, icon: Icon }, i) => <li key={label} aria-current={etapa === i + 1 ? 'step' : undefined}><span>{etapa > i + 1 ? <FaCheckCircle aria-hidden="true" /> : <Icon aria-hidden="true" />}</span>{label}</li>)}
-    </ol>
+    <FiscalSteps steps={etapasEmissao} current={etapa - 1} label="Etapas da emissão" />
     {saldo === 0 && <p className="fiscal-notice">O Notas Dev está sem créditos. Você pode preparar a nota e testar em homologação, conforme o cadastro do modelo. <a href="https://notas.dev/app/pagamentos" target="_blank" rel="noopener noreferrer">Ver créditos ↗</a></p>}
     {erro && <p role="alert" className="fiscal-alert">{erro}</p>}
     {draftFeedback && <p role="status" className="fiscal-success">{draftFeedback}</p>}
     <form onSubmit={avancar}>
       {etapa === 1 && <>
         <fieldset className="fiscal-stage-block">
-          <legend><LuStore aria-hidden="true" /> Tipo de venda</legend>
+          <legend><FiscalGlyph art="basket" /> Tipo de venda</legend>
         <div className="fiscal-choice-row" aria-label="Tipo de venda">
           {fiscalProfiles.map(({ id, title, description, icon }) => (
             <button key={id} type="button" aria-pressed={perfil === id} onClick={() => selecionarPerfil(id)}>
@@ -204,7 +202,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         {perfil !== 'trilha' && <p className="fiscal-help">Adicione brunch, bebidas e outros produtos na mesma nota. Ingressos da trilha são emitidos em NFS-e.</p>}
         </fieldset>
         <fieldset className="fiscal-stage-block">
-          <legend><LuSettings2 aria-hidden="true" /> Ambiente e documento</legend>
+          <legend><FiscalGlyph art="settings" /> Ambiente e documento</legend>
         <div className="fiscal-form-grid">
           <label>Ambiente<select value={ambiente} onChange={e => { setAmbiente(e.target.value as Ambiente); setVendaAvulsaConferida(false); }}><option value="homologacao">Homologação · sem valor fiscal</option><option value="producao">Produção · nota oficial</option></select></label>
           <label>Modelo<select value={modelo} disabled={perfil === 'trilha'} onChange={e => setModeloProduto(e.target.value === 'nfe' ? 'nfe' : 'nfce')}>
@@ -213,12 +211,12 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         </div>
         </fieldset>
         <fieldset className="fiscal-stage-block">
-          <legend><LuPackageOpen aria-hidden="true" /> {perfil === 'trilha' ? 'Serviço prestado' : 'Itens da nota'}</legend>
+          <legend><FiscalGlyph art="catalog" /> {perfil === 'trilha' ? 'Serviço prestado' : 'Itens da nota'}</legend>
         {catalogo.length > 0 && <FiscalCatalogo key={perfil} itens={itensCatalogo} trilha={perfil === 'trilha'}
           limite={perfil !== 'trilha' && linhas.length >= 30} onAdd={usarCatalogo} />}
         {catalogStatus === 'loading' && <p className="fiscal-help" role="status">Carregando catálogo…</p>}
         {catalogStatus === 'error' && <p role="alert" className="fiscal-help">Catálogo indisponível. Você ainda pode preencher a venda manualmente.</p>}
-        {catalogStatus === 'loaded' && catalogo.length === 0 && <div className="fiscal-help">Catálogo vazio. <button type="button" onClick={regras}>Importar catálogo <FaArrowRight /></button></div>}
+        {catalogStatus === 'loaded' && catalogo.length === 0 && <div className="fiscal-help">Catálogo vazio. <button type="button" onClick={regras}>Importar catálogo <FiscalGlyph art="forward" /></button></div>}
         {perfil === 'trilha' ? <div className="fiscal-form-grid">
           <label>Descrição do serviço<input required maxLength={2000} value={descricao} onChange={e => setDescricao(e.target.value)} /></label>
           <label>Valor total (R$)<input required inputMode="decimal" value={valorServico} placeholder="0,00" onChange={e => setValorServico(e.target.value)} /></label>
@@ -229,7 +227,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
               <label>Descrição<input required maxLength={120} value={row.descricao} onChange={e => setLinha(row.id, 'descricao', e.target.value)} /></label>
               <label>Qtd.<input type="number" required min={1} max={9999} step={1} value={row.quantidade} onChange={e => setLinha(row.id, 'quantidade', e.target.value)} /></label>
               <label>Unitário (R$)<input required inputMode="decimal" value={row.preco} placeholder="0,00" onChange={e => setLinha(row.id, 'preco', e.target.value)} /></label>
-              <button type="button" aria-label={`Remover item ${i + 1}`} onClick={() => setLinhas(l => l.filter(item => item.id !== row.id))}><FaTrashAlt /></button>
+              <button type="button" aria-label={`Remover item ${i + 1}`} onClick={() => setLinhas(l => l.filter(item => item.id !== row.id))}><FiscalGlyph art="trash" /></button>
             </div>
             {row.perfil === 'balcao' ? <details className="fiscal-line-tax" open={!row.ncm || undefined}>
               <summary>Classificação fiscal do item</summary>
@@ -239,13 +237,13 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
               </div>
             </details> : <p className="fiscal-help">O brunch usa a regra fiscal cadastrada no painel. Os códigos antigos do CSV não serão enviados.</p>}
           </fieldset>)}
-          <button type="button" onClick={() => setLinhas(prev => [...prev, gerarLinha(perfil)])} disabled={linhas.length >= 30}><FaPlus /> Adicionar item avulso</button>
+          <button type="button" onClick={() => setLinhas(prev => [...prev, gerarLinha(perfil)])} disabled={linhas.length >= 30}><FiscalGlyph art="add" /> Adicionar item avulso</button>
         </>}
         </fieldset>
       </>}
       {etapa === 2 && <>
         <fieldset className="fiscal-stage-block">
-          <legend><LuFingerprint aria-hidden="true" /> Identificação do cliente</legend>
+          <legend><FiscalGlyph art="identity" /> Identificação do cliente</legend>
         {modelo === 'nfse' && <div className="fiscal-form-grid">
           <label>Identificação do cliente<select value={semTomador ? 'nao_identificado' : 'identificado'}
             onChange={e => {
@@ -269,7 +267,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         </div></fieldset>}
         </fieldset>
         <fieldset className="fiscal-stage-block">
-          <legend><LuWallet aria-hidden="true" /> {modelo === 'nfse' ? 'Dados do serviço' : 'Venda e pagamento'}</legend>
+          <legend><FiscalGlyph art="payment" /> {modelo === 'nfse' ? 'Dados do serviço' : 'Venda e pagamento'}</legend>
         <div className="fiscal-form-grid">
           {ambiente === 'producao' && <div className="fiscal-sale-reference">
             <label>Referência da venda<input required placeholder="Ex.: BALCAO-1045" maxLength={80} value={referenciaVenda} onChange={e => setReferenciaVenda(e.target.value)} />
@@ -292,9 +290,9 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         </fieldset>}
         </fieldset>
         {ambiente === 'producao' && <fieldset className="fiscal-stage-block">
-          <legend><LuShieldCheck aria-hidden="true" /> Conferência para emissão oficial</legend>
+          <legend><FiscalGlyph art="security" /> Conferência para emissão oficial</legend>
           {((modelo === 'nfse' && !config?.trilha.aprovada) || (modelo !== 'nfse' && linhas.some(l => l.perfil === 'brunch') && !config?.brunch.aprovada)) &&
-            <div className="fiscal-notice"><strong>Aprovação fiscal pendente</strong><p>Revise a regra com a contabilidade antes de emitir oficialmente.</p><button type="button" onClick={regras}>Abrir regras fiscais <FaArrowRight /></button></div>}
+            <div className="fiscal-notice"><strong>Aprovação fiscal pendente</strong><p>Revise a regra com a contabilidade antes de emitir oficialmente.</p><button type="button" onClick={regras}>Abrir regras fiscais <FiscalGlyph art="forward" /></button></div>}
           {modelo !== 'nfse' && linhas.some(l => l.perfil === 'balcao') && <label className="fiscal-check"><input type="checkbox" required checked={classificacaoConferida} onChange={e => setClassificacaoConferida(e.target.checked)} /> Conferi a classificação de todos os produtos da venda.</label>}
           <label className="fiscal-check"><input type="checkbox" required checked={vendaAvulsaConferida} onChange={e => setVendaAvulsaConferida(e.target.checked)} /> É uma venda de balcão. Nenhuma outra nota foi emitida para ela no Asaas, CPlug ou outro emissor.</label>
         </fieldset>}
@@ -309,11 +307,11 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         {modelo === 'nfse' ? <p>{descricao}</p> : <ul>{linhas.map(l => <li key={l.id}>{l.quantidade} × {l.descricao} · {dinheiro(centavos(l.preco))} por unidade</li>)}</ul>}
       </div>}
       <div className="fiscal-wizard-footer"><span>Total <strong>{dinheiro(total)}</strong></span><div>
-        {etapa > 1 && <button type="button" disabled={busy || savingDraft} onClick={() => { setEtapa(e => e - 1); setErro(''); setPrevia(null); }}><FaArrowLeft /> Voltar</button>}
+        {etapa > 1 && <button type="button" disabled={busy || savingDraft} onClick={() => { setEtapa(e => e - 1); setErro(''); setPrevia(null); }}><FiscalGlyph art="back" /> Voltar</button>}
         {draftEnabled && <button type="button" disabled={busy || savingDraft || (!linhas.length && !valorServico && !referenciaVenda)} onClick={() => void saveDraft()}>{savingDraft ? 'Salvando…' : 'Salvar rascunho'}</button>}
-        {etapa < 3 ? <button className="fiscal-primary" disabled={busy || savingDraft} type="submit">{busy ? 'Preparando…' : etapa === 1 ? 'Continuar' : 'Revisar nota'} <FaArrowRight /></button>
+        {etapa < 3 ? <button className="fiscal-primary" disabled={busy || savingDraft} type="submit">{busy ? 'Preparando…' : etapa === 1 ? 'Continuar' : 'Revisar nota'} <FiscalGlyph art="forward" /></button>
           : ambiente === 'producao' && !podeEmitirOficial ? <small>Um administrador fiscal confirma a emissão oficial.</small>
-          : <button className="fiscal-primary" disabled={busy || savingDraft} type="button" onClick={() => void emitir()}><FaFileInvoice /> {busy ? 'Enviando…' : ambiente === 'producao' ? 'Emitir nota oficial' : 'Enviar teste'}</button>}
+          : <button className="fiscal-primary" disabled={busy || savingDraft} type="button" onClick={() => void emitir()}><FiscalGlyph art="issue" /> {busy ? 'Enviando…' : ambiente === 'producao' ? 'Emitir nota oficial' : 'Enviar teste'}</button>}
       </div></div>
     </form>
     {retorno && <FiscalEmissaoResultado request={request} retorno={retorno} modelo={modelo} modeloLabel={modelos[modelo]}
@@ -372,9 +370,9 @@ export function FiscalRegras({ request, refresh }: { request: FiscalRequest; ref
     finally { setImportando(false); }
   }
   return <><article className="fiscal-box fiscal-rule-box" id="fiscal-regras" aria-labelledby="fiscal-rule-title">
-    <FiscalHeading icon={LuSettings2} id="fiscal-rule-title" title="Regras fiscais de balcão"
+    <FiscalHeading icon="settings" id="fiscal-rule-title" title="Regras fiscais de balcão"
       detail="Confira o cadastro estadual e revise com a contabilidade os modelos de brunch e trilha usados neste painel." />
-    <h3 className="fiscal-subhead"><LuShieldCheck aria-hidden="true" /> Cadastro para NF-e e NFC-e</h3>
+    <h3 className="fiscal-subhead"><FiscalGlyph art="security" /> Cadastro para NF-e e NFC-e</h3>
     <div className="fiscal-issuer">
       {[['Inscrição estadual', emitente?.ie], ['Simples (CRT 1)', emitente ? String(emitente.crt) === '1' : undefined], ['CSC de produção', emitente?.csc], ['CSC de teste', emitente?.cscHomologacao]].map(([label, ok]) =>
         <div key={String(label)}><strong>{label}</strong><small>{ok === undefined ? 'Não consultado' : ok ? 'Cadastrado' : 'Pendente'}</small></div>)}
@@ -384,9 +382,9 @@ export function FiscalRegras({ request, refresh }: { request: FiscalRequest; ref
       ? `Séries de produção: ${emitente.seriesProducao.map(s => `${s.modelo.toUpperCase()} · ${s.serie}`).join(' | ')}.`
       : 'Nenhuma série de produção para NF-e ou NFC-e. Defina com a contabilidade uma numeração separada do CPlug.'}</p>}
     {erro && <p className="fiscal-alert" role="alert">{erro}</p>}
-    {status && <p className="fiscal-success" role="status"><FaCheckCircle /> {status}</p>}
+    {status && <p className="fiscal-success" role="status"><FiscalGlyph art="approved" /> {status}</p>}
     {config && <form onSubmit={salvar}>
-      <fieldset className="fiscal-stage-block"><legend><LuListChecks aria-hidden="true" /> Trilha · NFS-e</legend>
+      <fieldset className="fiscal-stage-block"><legend><FiscalGlyph art="review" /> Trilha · NFS-e</legend>
         <p className="fiscal-help">O modelo começa com os códigos da nota de serviço já emitida. O Notas Dev aplica a configuração de ISS e tributos da empresa ou da combinação indicada.</p>
         <div className="fiscal-form-grid">
           {([['servico','Código nacional do serviço'], ['cnae','CNAE'], ['nbs','NBS'], ['configuracaoId','ID de configuração no Notas Dev (opcional)']] as const).map(([k, label]) => <label key={k}>{label}
@@ -396,7 +394,7 @@ export function FiscalRegras({ request, refresh }: { request: FiscalRequest; ref
         <label className="fiscal-check"><input type="checkbox" checked={config.trilha.semRetencao === true} onChange={e => setConfig({ ...config, trilha: { ...config.trilha, semRetencao: e.target.checked, aprovada: false } })} /> Emitir a trilha sem retenção de ISS</label>
         <label className="fiscal-check"><input type="checkbox" checked={config.trilha.aprovada} onChange={e => setConfig({ ...config, trilha: { ...config.trilha, aprovada: e.target.checked } })} /> A contabilidade confirmou serviço, competência, ISS, retenções e tributos.</label>
       </fieldset>
-      <fieldset className="fiscal-stage-block"><legend><LuReceiptText aria-hidden="true" /> Brunch · NFC-e ou NF-e</legend>
+      <fieldset className="fiscal-stage-block"><legend><FiscalGlyph art="sale" /> Brunch · NFC-e ou NF-e</legend>
         <p className="fiscal-help">Os itens de brunch usam a classificação aprovada abaixo. Confirme os códigos e os tributos com a contabilidade antes de salvar a aprovação.</p>
         <div className="fiscal-tax-grid">{classFields.map(([k, label, max]) => <label key={k}>{label}
           <input inputMode="numeric" maxLength={max} value={config.brunch[k]} onChange={e => setConfig(c => c && ({ ...c, brunch: { ...c.brunch, [k]: e.target.value, aprovada: false } }))} />
@@ -407,13 +405,13 @@ export function FiscalRegras({ request, refresh }: { request: FiscalRequest; ref
     </form>}
   </article>
   <section className="fiscal-box fiscal-rule-box" id="fiscal-catalogo" aria-labelledby="fiscal-catalogo-title">
-    <FiscalHeading icon={LuPackageOpen} tone="sand" id="fiscal-catalogo-title" title="Catálogo privado do CPlug"
+    <FiscalHeading icon="catalog" tone="sand" id="fiscal-catalogo-title" title="Catálogo privado do CPlug"
       detail="Importe o relatório de produtos para preencher os itens e valores iniciais no caixa." />
     <p className="fiscal-help">{catalogo.total ? `${catalogo.total} itens cadastrados${catalogo.atualizadoEm ? ` · atualizado em ${new Date(catalogo.atualizadoEm).toLocaleString('pt-BR')}` : ''}` : 'Nenhum catálogo importado.'}</p>
     <form onSubmit={importar}>
       <div className="fiscal-catalog fiscal-import">
         <label>Relatório de produtos (.csv)<input type="file" accept=".csv,text/csv" required onChange={e => setArquivo(e.target.files?.[0] ?? null)} /></label>
-        <button type="submit" disabled={!arquivo || importando}><LuUpload aria-hidden="true" /> {importando ? 'Importando…' : catalogo.total ? 'Substituir catálogo' : 'Importar catálogo'}</button>
+        <button type="submit" disabled={!arquivo || importando}><FiscalGlyph art="catalog" /> {importando ? 'Importando…' : catalogo.total ? 'Substituir catálogo' : 'Importar catálogo'}</button>
       </div>
       {importacao && <p className="fiscal-success" role="status">{importacao}</p>}
       {erroImportacao && <p className="fiscal-alert" role="alert">{erroImportacao}</p>}

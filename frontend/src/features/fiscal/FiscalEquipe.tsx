@@ -1,6 +1,5 @@
+import { FiscalGlyph } from './FiscalGlyph';
 import { useEffect, useState, type FormEvent } from 'react';
-import { FaUserPlus } from 'react-icons/fa';
-import { LuKeyRound, LuShieldCheck, LuUserRound, LuUserRoundPlus, LuUsersRound } from 'react-icons/lu';
 import type { FiscalRequest } from './FiscalBalcao';
 import { FiscalHeading, FiscalIcon } from './FiscalHeading';
 
@@ -58,28 +57,28 @@ export function FiscalEquipe({ request, canManageAdmins }: { request: FiscalRequ
   }
   return <>
     <section className="fiscal-box fiscal-rule-box" aria-labelledby="fiscal-access-title">
-      <FiscalHeading icon={LuUserRoundPlus} id="fiscal-access-title" title="Conceder acesso fiscal"
+      <FiscalHeading icon="access" id="fiscal-access-title" title="Conceder acesso fiscal"
         detail="Informe o e-mail da pessoa. Para vincular uma conta existente, deixe em branco o campo de senha da conta nova." />
       <div className="fiscal-role-grid" aria-label="Permissões de cada perfil">
-        <div className="fiscal-control-panel fiscal-row-title"><FiscalIcon icon={LuUserRound} tone="sand" /><div><strong>Contador</strong><p>Consulta documentos, revisa regras e prepara rascunhos.</p></div></div>
-        <div className="fiscal-control-panel fiscal-row-title"><FiscalIcon icon={LuShieldCheck} /><div><strong>Administrador fiscal</strong><p>Também emite notas oficiais e gerencia acessos de contadores.</p></div></div>
+        <div className="fiscal-control-panel fiscal-row-title"><FiscalIcon icon="profile" tone="sand" /><div><strong>Contador</strong><p>Consulta documentos, revisa regras e prepara rascunhos.</p></div></div>
+        <div className="fiscal-control-panel fiscal-row-title"><FiscalIcon icon="security" /><div><strong>Administrador fiscal</strong><p>Também emite notas oficiais e gerencia acessos de contadores.</p></div></div>
       </div>
       <form onSubmit={grant} className="fiscal-form-grid" aria-busy={busy}>
         <label>E-mail da conta<input required type="email" autoComplete="off" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} /></label>
         <label>Senha da conta nova<input type="password" minLength={8} maxLength={128} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
         {canManageAdmins && <label>Perfil fiscal<select value={role} onChange={event => setRole(event.target.value as TeamRole)}><option value="contador">Contador</option><option value="admin_fiscal">Administrador fiscal</option></select></label>}
-        <button type="submit" className="fiscal-primary" disabled={busy}><FaUserPlus aria-hidden="true" /> Conceder acesso fiscal</button>
+        <button type="submit" className="fiscal-primary" disabled={busy}><FiscalGlyph art="access" /> Conceder acesso fiscal</button>
       </form>
       {notice && <p role="status" className="fiscal-success">{notice}</p>}
       {error && <p role="alert" className="fiscal-alert">{error}</p>}
     </section>
     <section className="fiscal-box" aria-labelledby="fiscal-accounts-title">
-      <FiscalHeading icon={LuUsersRound} tone="blue" id="fiscal-accounts-title" title="Contas da equipe fiscal"
+      <FiscalHeading icon="access" tone="blue" id="fiscal-accounts-title" title="Contas da equipe fiscal"
         detail="Consulte os perfis e a situação das contas. As ações disponíveis dependem da sua permissão." />
       {items === null && !error && <p role="status">Consultando acessos…</p>}
       {items?.length === 0 && <p>Nenhuma conta fiscal cadastrada.</p>}
       <div className="fiscal-operation-list">{items?.map(item => <article key={item.uid} aria-label={item.email} className="fiscal-operation fiscal-draft-row">
-        <div className="fiscal-row-title"><FiscalIcon icon={item.role === 'admin_fiscal' ? LuShieldCheck : LuKeyRound} /><div><strong>{item.email}</strong><small>{label[item.role]}</small></div></div>
+        <div className="fiscal-row-title"><FiscalIcon icon={item.role === 'admin_fiscal' ? 'security' : 'security'} /><div><strong>{item.email}</strong><small>{label[item.role]}</small></div></div>
         <div><span className={`fiscal-badge ${item.ativo ? 'fiscal-badge--ok' : 'fiscal-badge--cancelada'}`}>{item.ativo ? 'Ativo' : 'Revogado'}</span></div>
         {item.ativo && (canManageAdmins || item.role === 'contador') && <div className="fiscal-draft-actions">{confirm === item.uid ? <>
           <button type="button" onClick={() => void revoke(item.uid)} disabled={busy}>Confirmar revogação</button>

@@ -1,5 +1,4 @@
-import { FaFileAlt, FaPrint, FaShieldAlt } from 'react-icons/fa';
-import { LuBookOpen, LuCircleHelp, LuFileCheck2, LuWorkflow } from 'react-icons/lu';
+import { FiscalGlyph } from './FiscalGlyph';
 import { useRef } from 'react';
 import { FiscalHeading } from './FiscalHeading';
 
@@ -28,20 +27,20 @@ export function FiscalManual() {
   }
   return <div className="fiscal-manual" ref={manual}>
     <section className="fiscal-box">
-      <FiscalHeading icon={LuBookOpen} tone="sand" title="Guia para a equipe e a contabilidade"
+      <FiscalHeading icon="manual" tone="sand" title="Guia para a equipe e a contabilidade"
         detail="Consulte o passo a passo durante o atendimento ou salve uma cópia para usar no balcão."
-        actions={<button type="button" onClick={print}><FaPrint aria-hidden="true" /> Imprimir ou salvar em PDF</button>} />
+        actions={<button type="button" onClick={print}><FiscalGlyph art="print" /> Imprimir ou salvar em PDF</button>} />
     </section>
     <div className="fiscal-help-layout">
-      <article className="fiscal-box"><FiscalHeading icon={LuWorkflow} title="Da venda ao documento fiscal" /><ol className="fiscal-steps">{steps.map(([title, detail], i) => <li key={title}><span aria-hidden="true">{i + 1}</span><div><strong>{title}</strong><p>{detail}</p></div></li>)}</ol></article>
-      <article className="fiscal-box fiscal-manual-roles"><FiscalHeading icon={LuFileCheck2} tone="blue" title="Quem faz o quê" />
-        <div><FaFileAlt aria-hidden="true" /><div><h3>Contador</h3><p>Consulta notas e documentos, atualiza o cadastro fiscal e prepara rascunhos para revisão.</p></div></div>
-        <div><FaShieldAlt aria-hidden="true" /><div><h3>Administrador fiscal</h3><p>Organiza a equipe fiscal, revisa rascunhos e confirma a emissão de notas oficiais.</p></div></div>
+      <article className="fiscal-box"><FiscalHeading icon="tracking" title="Da venda ao documento fiscal" /><ol className="fiscal-steps">{steps.map(([title, detail], i) => <li key={title}><span aria-hidden="true">{i + 1}</span><div><strong>{title}</strong><p>{detail}</p></div></li>)}</ol></article>
+      <article className="fiscal-box fiscal-manual-roles"><FiscalHeading icon="review" tone="blue" title="Quem faz o quê" />
+        <div><FiscalGlyph art="documents" /><div><h3>Contador</h3><p>Consulta notas e documentos, atualiza o cadastro fiscal e prepara rascunhos para revisão.</p></div></div>
+        <div><FiscalGlyph art="security" /><div><h3>Administrador fiscal</h3><p>Organiza a equipe fiscal, revisa rascunhos e confirma a emissão de notas oficiais.</p></div></div>
         <p className="fiscal-notice">Use homologação para treinar. Os testes ficam separados da emissão oficial.</p>
       </article>
     </div>
     <section className="fiscal-box fiscal-manual-faq" aria-label="Dúvidas frequentes">
-      <FiscalHeading icon={LuCircleHelp} title="Dúvidas frequentes" />
+      <FiscalHeading icon="alert" title="Dúvidas frequentes" />
       {faq.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
       <a href="https://notas.dev/app/suporte" target="_blank" rel="noopener noreferrer">Suporte do Notas Dev ↗</a>
     </section>

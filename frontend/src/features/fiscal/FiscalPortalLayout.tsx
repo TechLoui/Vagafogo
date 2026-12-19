@@ -1,5 +1,5 @@
+import { FiscalGlyph } from './FiscalGlyph';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { FaArrowLeft, FaArrowRight, FaChevronDown, FaSignOutAlt, FaSyncAlt } from 'react-icons/fa';
 import logo from '../../assets/home-icons/vagafogo-horizontal-black-v1.png';
 import hero from '../../assets/fiscal/banner-painel.webp';
 import food from '../../assets/gallery-curated/paes-e-acompanhamentos-640.webp';
@@ -39,6 +39,7 @@ const menuGroups: { label: string; sections: FiscalSection[] }[] = [
 type PortalProps = {
   section: FiscalSection;
   children: ReactNode;
+  dashboard?: ReactNode;
   pending: number;
   loading: boolean;
   role: FiscalRole;
@@ -49,7 +50,7 @@ type PortalProps = {
   onSignOut?: () => Promise<void>;
 };
 
-export function FiscalPortalLayout({ section, children, pending, loading, role, expanded, onSection, onRefresh, onNewSale, onSignOut }: PortalProps) {
+export function FiscalPortalLayout({ section, children, dashboard, pending, loading, role, expanded, onSection, onRefresh, onNewSale, onSignOut }: PortalProps) {
   const activePage = pages.find(page => page.id === section) ?? pages[0];
   const visiblePages = pages.filter(page => (page.id !== 'acessos' || (expanded && role !== 'contador')) && (page.id !== 'rascunhos' || expanded));
   const main = useRef<HTMLElement>(null);
@@ -93,12 +94,12 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
             <summary aria-label="Menu do perfil fiscal">
               <span className="fiscal-profile-avatar"><img src={profileArt} alt="" width="31" height="31" /></span>
               <strong>{role === 'contador' ? 'Contabilidade' : role === 'admin_fiscal' ? 'Administrador fiscal' : 'Administrador'}</strong>
-              <FaChevronDown aria-hidden="true" />
+              <FiscalGlyph art="expand" />
             </summary>
             <div className="fiscal-profile-dropdown">
-              {role === 'admin' && <a href="/admin"><FaArrowLeft aria-hidden="true" /> Administração de reservas</a>}
+              {role === 'admin' && <a href="/admin"><FiscalGlyph art="back" /> Administração de reservas</a>}
               <button type="button" onClick={() => { if (profileMenu.current) profileMenu.current.open = false; onSection('ajuda'); }}><img src={manualArt} alt="" width="24" height="24" /> Manual fiscal</button>
-              {onSignOut && <button type="button" disabled={signingOut} onClick={() => void leave()}><FaSignOutAlt aria-hidden="true" /> {signingOut ? 'Saindo…' : 'Sair da conta'}</button>}
+              {onSignOut && <button type="button" disabled={signingOut} onClick={() => void leave()}><FiscalGlyph art="exit" /> {signingOut ? 'Saindo…' : 'Sair da conta'}</button>}
             </div>
           </details>
         </div>
@@ -107,7 +108,7 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
         <aside className="fiscal-portal-menu">
           <button type="button" className="fiscal-menu-toggle" aria-controls="fiscal-portal-nav" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>
             <img src={activePage.icon} alt="" width="36" height="36" />
-            <strong>{activePage.label}</strong><span>Seções</span><FaChevronDown aria-hidden="true" />
+            <strong>{activePage.label}</strong><span>Seções</span><FiscalGlyph art="expand" />
           </button>
           <nav className="fiscal-portal-nav" id="fiscal-portal-nav" aria-label="Seções do painel fiscal" data-open={menuOpen}>
             {menuGroups.map(group => <div className="fiscal-menu-group" key={group.label} role="group" aria-label={group.label}>
@@ -133,9 +134,10 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
                   <h1>Notas fiscais</h1>
                 </div>
                 <p>{activePage.description}</p>
-                <button type="button" className="fiscal-primary" onClick={() => onNewSale()}>Nova nota de balcão <FaArrowRight aria-hidden="true" /></button>
+                <button type="button" className="fiscal-primary" onClick={() => onNewSale()}>Nova nota de balcão <FiscalGlyph art="forward" /></button>
               </div>
             </div>
+            {dashboard}
             <section className="fiscal-portal-sales" aria-labelledby="fiscal-tipo-venda">
               <h2 id="fiscal-tipo-venda">O que você vendeu?</h2>
               <div className="fiscal-portal-sales-grid">
@@ -147,7 +149,7 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
                     </span>
                     <span className="fiscal-portal-sale-body">
                       <span><strong>{title}</strong><small>{description}</small></span>
-                      <FaArrowRight aria-hidden="true" />
+                      <FiscalGlyph art="forward" />
                     </span>
                   </button>
                 ))}
@@ -161,7 +163,7 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
                 <div><h1>{activePage.label}</h1><p>{activePage.description}</p></div>
               </div>
               {(section === 'historico' || section === 'configuracao') && (
-                <button type="button" onClick={onRefresh} disabled={loading}><FaSyncAlt className={loading ? 'fiscal-spin' : ''} aria-hidden="true" /> Atualizar</button>
+                <button type="button" onClick={onRefresh} disabled={loading}><FiscalGlyph art="refresh" className={loading ? 'fiscal-spin' : ''} /> Atualizar</button>
               )}
             </header>
           )}

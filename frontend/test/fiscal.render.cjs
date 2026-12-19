@@ -35,6 +35,10 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     calls.push(String(url)); assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer fixture-token');
     const requestUrl = new URL(url);
     const route = requestUrl.pathname.split('/').at(-1);
+    if (route === 'resumo') return Response.json({
+      serie: [{ data: '2026-12-19', autorizadas: 4, emProcessamento: 1, revisar: 2 }],
+      modelos: { nfce: 2, nfse: 2, nfe: 0 }, centavosAutorizados: 12345, parcial: false,
+    });
     if (['previa', 'confirmar', 'verificar', 'revisar'].includes(route)) assert.equal(options.method, 'POST');
     else assert.equal(options.method, undefined);
     if (route === 'zip') {
@@ -142,6 +146,10 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   try {
     await act(async () => { view = create(React.createElement(Fiscal)); });
     assert.match(text(), /Conexão verificada/); assert.match(text(), /Aguardando envio/); assert.doesNotMatch(text(), /Cliente de teste/);
+    assert.match(text(), /Autorizações por dia/); assert.match(text(), /R\$\s*123,45/);
+    assert.ok(calls.some(url => url.endsWith('/resumo?dias=7')));
+    await act(async () => view.root.findByType('select').props.onChange({ target: { value: '30' } }));
+    assert.ok(calls.some(url => url.endsWith('/resumo?dias=30')));
     await act(async () => button('Configuração fiscal').props.onClick());
     assert.match(text(), /Preparação do emissor/); assert.match(text(), /Catálogo privado do CPlug/); assert.doesNotMatch(text(), /Cliente de teste/);
     await act(async () => button('Histórico de serviços').props.onClick());
@@ -272,6 +280,8 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     await act(async () => view.root.findAllByType('form')[0].props.onSubmit({ preventDefault() {} }));
     assert.doesNotMatch(text(), /Equipe de teste/);
     await act(async () => button('Caixa misto').props.onClick());
+    const artesCaixa = view.root.findAllByProps({ className: 'fiscal-step-art' }).map(step => step.findAllByType('img')[0].props.src);
+    assert.equal(new Set(artesCaixa).size, 3);
     for (const [term, descricao] of [['trilha', 'Trilha'], ['brunch adulto', 'Brunch Adulto']]) {
       await typeCatalog(term);
       await act(async () => catalogOptions().find(option => option.findAllByType('span').some(span => directText(span, descricao))).props.onClick());
