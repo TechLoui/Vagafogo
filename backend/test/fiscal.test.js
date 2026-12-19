@@ -286,7 +286,7 @@ test('duas confirmações da mesma venda geram um envio, e retorno incerto reusa
 
 test('caixa misto aguarda o pagamento simulado e preserva dois documentos independentes', async () => {
   const data = new Map([['_fiscal_config/regras', cfg], ['_fiscal_config/catalogo', { itens: [{ ...item, perfil: 'balcao' }] }]]);
-  const snapshot = ref => ({ id: ref.id, data: () => data.get(ref.key), get: field => data.get(ref.key)?.[field] });
+  const snapshot = ref => ({ id: ref.id, exists: data.has(ref.key), data: () => data.get(ref.key), get: field => data.get(ref.key)?.[field] });
   const create = (ref, values) => { assert.equal(data.has(ref.key), false); data.set(ref.key, values); };
   let lock = Promise.resolve();
   const fake = {
@@ -312,6 +312,7 @@ test('caixa misto aguarda o pagamento simulado e preserva dois documentos indepe
   const originalDb = firebaseAdmin.obterFirestoreAdmin, originalFetch = global.fetch;
   const { NOTAS_DEV_API_KEY: apiKey, NOTAS_DEV_EMPRESA_ID: empresa } = process.env;
   const transmissions = [];
+  let cscHomologacao = false;
   const raw = { vendaId: 'f81d4fae-7dec-4810-a765-00a0c91e6bf6', forma: 'cartao_credito',
     itens: [{ codigo: 'ENTRADA-PDV', quantidade: 1, centavos: 5000 }, { codigo: item.codigo, quantidade: 2, centavos: 7500 }] };
   try {
@@ -320,7 +321,7 @@ test('caixa misto aguarda o pagamento simulado e preserva dois documentos indepe
     global.fetch = async (url, options) => {
       const resource = new URL(url).pathname;
       if (resource.endsWith('/certificado')) return Response.json({ certificado: { definido: true, status: 'ok' } });
-      if (resource.endsWith('/emitente')) return Response.json({ emitente: { ie: '123', uf: 'GO', crt: '1', csc_homologacao_definido: true, tipos_disponiveis: ['nfce'] } });
+      if (resource.endsWith('/emitente')) return Response.json({ emitente: { ie: '123', uf: 'GO', crt: '1', csc_homologacao_definido: cscHomologacao, tipos_disponiveis: ['nfce'] } });
       if (resource.endsWith('/validar')) return Response.json({ ok: true });
       const body = JSON.parse(options.body);
       assert.equal(body.ambiente, 'homologacao');
@@ -344,7 +345,9 @@ test('caixa misto aguarda o pagamento simulado e preserva dois documentos indepe
     await assert.rejects(confirmarPrevia(previa.token, 'admin'), /revisão expirou/);
     await assert.rejects(confirmarCaixaTeste(previa.token, 'outro-usuario', 'aprovado'), /revisão de caixa válida/);
     assert.deepEqual(await confirmarCaixaTeste(previa.token, 'admin', 'recusado'), { aprovado: false, vendaId: raw.vendaId, operacoes: [] });
+    await assert.rejects(confirmarCaixaTeste(previa.token, 'admin', 'aprovado'), /CSC de homologação/);
     assert.equal([...data.keys()].some(key => key.startsWith('_fiscal_operacoes/')), false);
+    cscHomologacao = true;
     const aprovacoes = await Promise.all([previa.token, outroToken.token].map(token => confirmarCaixaTeste(token, 'admin', 'aprovado')));
     assert.deepEqual(aprovacoes[0], aprovacoes[1]);
     const ids = aprovacoes[0].operacoes;

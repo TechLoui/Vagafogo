@@ -181,6 +181,12 @@ export async function criarPreviaCaixaTeste(raw: Record<string, unknown>, uid: s
 export async function confirmarCaixaTeste(token: string, uid: string, resultado: 'aprovado' | 'recusado') {
   const db = dbFiscal();
   const previaRef = db.collection(RASCUNHOS).doc(token);
+  if (resultado === 'aprovado') {
+    const previa = (await previaRef.get()).data();
+    if (!previa || previa.tipo !== 'caixa_teste' || previa.uid !== uid) throw new FiscalError('Abra uma revisão de caixa válida.', 409);
+    const venda = await db.collection(VENDAS_CAIXA).doc(previa.vendaId).get();
+    if (!venda.exists && time(previa.expiraEm) > Date.now()) await prontidaoDocumento('nfce', 'homologacao');
+  }
   return db.runTransaction(async tx => {
     const previa = (await tx.get(previaRef)).data();
     if (!previa || previa.tipo !== 'caixa_teste' || previa.uid !== uid) throw new FiscalError('Abra uma revisão de caixa válida.', 409);
