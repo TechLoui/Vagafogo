@@ -1,8 +1,9 @@
 import { randomUUID } from 'crypto';
 import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { digits, FiscalError, montarDocumento, safeId, str, type Preferencias } from './fiscalDocument';
+import { digits, documentoValido, FiscalError, montarDocumento, safeId, str, validarEndereco, type Preferencias } from './fiscalDocument';
 import { configFiscal, configRef, dbFiscal, lerConfig, operacaoPublica, operacoesDaReserva, processarOperacaoFiscal, prontidaoDocumento } from './fiscalWorkflow';
 import { centavosDaReserva, consultarAsaasFiscal, pagamentoDaReserva, verificarPagamentoReserva } from './fiscalReservaPagamento';
+import { chaveComposicaoFiscal, motivoComposicao, resolverParcelasReserva } from './fiscalReservaComposicao';
 
 const FILA = '_fiscal_reservas';
 const PAGE_SIZE = 20;
@@ -10,14 +11,22 @@ const INTERVAL = 30_000;
 const LEASE = 150_000;
 const formas = { PIX: 'pix', CREDIT_CARD: 'cartao_credito', DEBIT_CARD: 'cartao_debito', BOLETO: 'boleto' } as const;
 const diaLocal = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
-type Perfil = 'trilha' | 'brunch';
-type Revisao = { trilhaCentavos?: number; competencia?: string; vinculo?: { cnpj: string; autorizacao: string }; endereco?: Record<string, string> };
+const motivoRateioAntigo = 'Informe a parcela da trilha conforme o rateio aprovado. O restante será lançado no brunch.';
+const motivoVinculoAntigo = 'Informe o CNPJ da instituição e a autorização do comprovante em Revisar.';
+const motivoEndereco = 'Preencha o endereço fiscal, incluindo município e código IBGE.';
+const motivoCompetencia = 'A competência da NFS-e está em mês futuro. Confirme com a contabilidade a competência aplicável antes de emitir.';
+type Pendencia = 'composicao' | 'competencia' | 'vinculo' | 'endereco';
+type Parcelas = Awaited<ReturnType<typeof resolverParcelasReserva>>;
+type Revisao = { competencia?: string; vinculo?: { cnpj: string; autorizacao: string }; endereco?: Record<string, string> };
 type Trabalho = {
   pagamentoId: string; pagoEm: number; atualizadoEm: number; proxima?: number; lease?: string; tentativas?: number;
   estado: 'aguardando' | 'programada' | 'pendencia' | 'enviada'; motivo?: string; operacoes?: string[]; revisao?: Revisao;
+  pendencia?: Pendencia; parcelas?: Parcelas;
 };
 
-const nomeFiscal = (name: unknown) => str(name).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+class PendenciaReserva extends FiscalError {
+  constructor(readonly campo: Pendencia, message: string) { super(message); }
+}
 const diaValido = (day: unknown): day is string => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)
   && Number.isFinite(Date.parse(`${day}T12:00:00Z`)) && new Date(`${day}T12:00:00Z`).toISOString().slice(0, 10) === day;
 
@@ -26,46 +35,12 @@ export function competenciaNfseReserva(competencia: unknown, agora = new Date())
     throw new FiscalError('Informe a competência da NFS-e no formato ano e mês.');
   }
   if (competencia > diaLocal.format(agora).slice(0, 7)) {
-    throw new FiscalError('A competência da NFS-e está em mês futuro. Confirme com a contabilidade a competência aplicável antes de emitir.');
+    throw new PendenciaReserva('competencia', motivoCompetencia);
   }
   return competencia;
 }
 
-export function perfisFiscaisReserva(nomes: string[]): Perfil[] {
-  const perfis = nomes.map(name => {
-    const nome = nomeFiscal(name);
-    if (['brunch', 'brunch gastronomico'].includes(nome)) return 'brunch';
-    if (['trilha', 'trilha vagafogo', 'trilha ecologica', 'trilha ecologica vagafogo'].includes(nome)) return 'trilha';
-    throw new FiscalError('Há uma experiência sem classificação fiscal de reserva. Confira o pacote com a contabilidade.');
-  });
-  if (!perfis.length) throw new FiscalError('A reserva não tem os pacotes identificados. Confira seus itens antes de emitir.');
-  return [...new Set(perfis)];
-}
-
-export function ratearReserva(total: number, perfis: Perfil[], trilhaCentavos?: number) {
-  if (perfis.length === 1) return { trilha: perfis[0] === 'trilha' ? total : 0, brunch: perfis[0] === 'brunch' ? total : 0 };
-  if (trilhaCentavos === undefined || !Number.isSafeInteger(trilhaCentavos) || trilhaCentavos <= 0 || trilhaCentavos >= total) {
-    throw new FiscalError('Informe a parcela da trilha conforme o rateio aprovado. O restante será lançado no brunch.');
-  }
-  return { trilha: trilhaCentavos, brunch: total - trilhaCentavos };
-}
-
-async function pacotesDaReserva(db: FirebaseFirestore.Firestore, reserva: Record<string, any>) {
-  const grupos: Record<string, unknown>[] = Array.isArray(reserva.gruposParticipacao) ? reserva.gruposParticipacao : [];
-  const ids = [...new Set([
-    ...(Array.isArray(reserva.pacoteIds) ? reserva.pacoteIds : []),
-    ...grupos.flatMap(grupo => Array.isArray(grupo?.pacoteIds) ? grupo.pacoteIds : []),
-  ])];
-  if (!ids.length && !reserva.comboId && !grupos.length) return perfisFiscaisReserva([reserva.atividade || '']);
-  if (!ids.length || ids.length > 10 || !ids.every(safeId)) throw new FiscalError('Confira os pacotes registrados nesta reserva.');
-  const pacotes = await db.getAll(...ids.map(id => db.collection('pacotes').doc(id)));
-  return perfisFiscaisReserva(pacotes.map(pacote => str(pacote.get('nome'))));
-}
-
-async function prepararDocumentos(db: FirebaseFirestore.Firestore, id: string, trabalho: Trabalho, reserva: Record<string, any>, config: Preferencias) {
-  const pago = await verificarPagamentoReserva(id, reserva, trabalho.pagamentoId);
-  const perfis = await pacotesDaReserva(db, reserva);
-  const parcelas = ratearReserva(pago.centavos, perfis, trabalho.revisao?.trilhaCentavos);
+async function prepararDocumentos(trabalho: Trabalho, reserva: Record<string, any>, billingType: string, parcelas: Parcelas, config: Preferencias) {
   const comprador = { nome: str(reserva.nome, 200), documento: digits(reserva.cpf || reserva.cnpj) };
   if (!comprador.nome || !comprador.documento) throw new FiscalError('Confira o nome e o CPF/CNPJ do titular da reserva.');
   const base = { ambiente: 'producao', ...comprador };
@@ -73,7 +48,7 @@ async function prepararDocumentos(db: FirebaseFirestore.Firestore, id: string, t
   if (parcelas.trilha) documentos.push(montarDocumento({ ...base, modelo: 'nfse', centavos: parcelas.trilha,
     descricao: 'Visitação à Trilha Vagafogo', competencia: competenciaNfseReserva(trabalho.revisao?.competencia ?? reserva.data.slice(0, 7)) }, config));
   if (parcelas.brunch) {
-    const pagamento = formas[pago.billingType as keyof typeof formas];
+    const pagamento = formas[billingType as keyof typeof formas];
     if (!pagamento) throw new FiscalError('Confira a forma de pagamento usada no brunch.');
     const modelo = comprador.documento.length === 14 ? 'nfe' : 'nfce';
     let vinculo = trabalho.revisao?.vinculo;
@@ -81,12 +56,19 @@ async function prepararDocumentos(db: FirebaseFirestore.Firestore, id: string, t
       const info = await consultarAsaasFiscal(`payments/${trabalho.pagamentoId}/billingInfo`);
       const meios = pagamento === 'pix' ? info.pix : info.creditCard;
       const cnpj = digits(meios?.cnpjCredenciadora || meios?.acquirerCnpj);
-      const autorizacao = str(pagamento === 'pix' ? meios?.endToEndIdentifier : meios?.authorizationCode, 32);
-      if (!cnpj || !autorizacao) throw new FiscalError('Informe o CNPJ da instituição e a autorização do comprovante em Revisar.');
+      const autorizacao = str(pagamento === 'pix' ? meios?.endToEndIdentifier : meios?.authorizationCode, 33);
+      if (cnpj.length !== 14 || !documentoValido(cnpj) || !/^[A-Za-z0-9_-]{1,32}$/.test(autorizacao) || /^\d{13,19}$/.test(autorizacao)) {
+        throw new PendenciaReserva('vinculo', 'O Asaas confirmou o pagamento, mas não retornou os dados do comprovante exigidos para a nota do brunch.');
+      }
       vinculo = { cnpj, autorizacao };
     }
+    let endereco = trabalho.revisao?.endereco || reserva.enderecoFiscal;
+    if (modelo === 'nfe' || parcelas.brunch >= 1000000) {
+      try { endereco = validarEndereco(endereco ?? {}); }
+      catch { throw new PendenciaReserva('endereco', motivoEndereco); }
+    }
     documentos.push(montarDocumento({ ...base, modelo, pagamento, vinculo: vinculo && { ...vinculo, integrado: true },
-      endereco: trabalho.revisao?.endereco || reserva.enderecoFiscal, ie: reserva.inscricaoEstadual, ieTipo: reserva.indicadorInscricaoEstadual,
+      endereco, ie: reserva.inscricaoEstadual, ieTipo: reserva.indicadorInscricaoEstadual,
       itens: [{ perfil: 'brunch', descricao: 'Brunch Gastronômico', quantidade: 1, centavos: parcelas.brunch }] }, config, 2));
   }
   for (const documento of documentos) {
@@ -136,8 +118,9 @@ export async function prepararReserva(id: string) {
     const job = (await tx.get(ref)).data() as Trabalho | undefined;
     const agora = Date.now();
     const agendadaSemEnvio = job?.estado === 'programada' && !job.lease;
-    if (!job || job.operacoes?.length || (!agendadaSemEnvio && (job.proxima === undefined || job.proxima > agora))) return;
-    tx.update(ref, { lease, proxima: agora + LEASE, ...(agendadaSemEnvio ? { estado: 'aguardando', motivo: FieldValue.delete() } : {}) });
+    const rateioAntigo = job?.estado === 'pendencia' && job.motivo === motivoRateioAntigo && !job.lease;
+    if (!job || job.operacoes?.length || (!agendadaSemEnvio && !rateioAntigo && (job.proxima === undefined || job.proxima > agora))) return;
+    tx.update(ref, { lease, proxima: agora + LEASE, ...(agendadaSemEnvio || rateioAntigo ? { estado: 'aguardando', motivo: FieldValue.delete() } : {}) });
     return job;
   });
   if (!trabalho) return;
@@ -146,6 +129,7 @@ export async function prepararReserva(id: string) {
     if (current.get('lease') !== lease) return;
     tx.update(ref, { lease: FieldValue.delete(), proxima: FieldValue.delete(), atualizadoEm: Date.now(), ...patch });
   });
+  let parcelas: Parcelas | undefined;
   try {
     const reservaRef = db.collection('reservas').doc(id);
     const reserva = (await reservaRef.get()).data();
@@ -153,14 +137,19 @@ export async function prepararReserva(id: string) {
       throw new FiscalError('Confira a situação da reserva e a cobrança vinculada antes de emitir.');
     }
     if (!diaValido(reserva.data)) throw new FiscalError('Confirme a data da visita antes da emissão.');
+    const pago = await verificarPagamentoReserva(id, reserva, trabalho.pagamentoId);
+    const chave = chaveComposicaoFiscal(reserva);
+    const composicao = reserva.comboId || reserva.pacoteIds?.length > 1 || reserva.gruposParticipacao?.length > 0
+      ? (await db.collection('_fiscal_reserva_composicoes').doc(id).get()).data() : undefined;
+    parcelas = await resolverParcelasReserva(db, reserva, pago.centavos, composicao?.chave === chave ? composicao?.parcelas : undefined);
     const config = await configFiscal();
-    const docs = await prepararDocumentos(db, id, trabalho, reserva, config);
+    const docs = await prepararDocumentos(trabalho, reserva, pago.billingType, parcelas, config);
     const operacoes = operacoesDaReserva(db, id, docs, config, { id: trabalho.pagamentoId, centavos: centavosDaReserva(reserva.valor) });
     const ids = await db.runTransaction(async tx => {
       if ((await tx.get(ref)).get('lease') !== lease) return;
       const atual = (await tx.get(reservaRef)).data();
       if (!atual || atual.status !== 'pago' || pagamentoDaReserva(atual) !== trabalho.pagamentoId
-        || atual.data !== reserva.data || centavosDaReserva(atual.valor) !== centavosDaReserva(reserva.valor)) {
+        || atual.data !== reserva.data || centavosDaReserva(atual.valor) !== pago.centavos || chaveComposicaoFiscal(atual) !== chave) {
         throw new FiscalError('A reserva mudou durante a conferência. Reavaliando a emissão.', 503);
       }
       if (JSON.stringify(lerConfig((await tx.get(configRef(db))).data())) !== JSON.stringify(config)) {
@@ -169,17 +158,28 @@ export async function prepararReserva(id: string) {
       const existentes = await tx.getAll(...operacoes.map(op => op.ref));
       if (existentes.some(nota => nota.exists && nota.get('reservaId') !== id)) throw new FiscalError('Já existe emissão com a referência desta reserva. Confira em Acompanhamento.');
       operacoes.forEach((op, index) => { if (!existentes[index].exists) tx.create(op.ref, op.dados); });
-      tx.update(ref, { estado: 'enviada', operacoes: operacoes.map(op => op.ref.id), atualizadoEm: Date.now(),
-        lease: FieldValue.delete(), proxima: FieldValue.delete(), motivo: FieldValue.delete() });
+      tx.update(ref, { estado: 'enviada', operacoes: operacoes.map(op => op.ref.id), atualizadoEm: Date.now(), parcelas,
+        lease: FieldValue.delete(), proxima: FieldValue.delete(), motivo: FieldValue.delete(), pendencia: FieldValue.delete() });
       return operacoes.map(op => op.ref.id);
     });
     for (const idOperacao of ids ?? []) void processarOperacaoFiscal(idOperacao).catch(() => undefined);
   } catch (error) {
     const motivo = error instanceof FiscalError ? error.message : 'Falha temporária ao preparar a emissão.';
+    const pendencia = error instanceof PendenciaReserva ? error.campo : motivo === motivoComposicao ? 'composicao' : undefined;
     const tentativas = (trabalho.tentativas ?? 0) + 1;
     const tentar = (!(error instanceof FiscalError) || error.status >= 500) && tentativas <= 5;
-    await finalizar({ estado: tentar ? 'aguardando' : 'pendencia', tentativas, motivo, ...(tentar ? { proxima: Date.now() + tentativas * 60_000 } : {}) });
+    await finalizar({ estado: tentar ? 'aguardando' : 'pendencia', tentativas, motivo,
+      pendencia: pendencia ?? FieldValue.delete(), parcelas: parcelas ?? FieldValue.delete(),
+      ...(tentar ? { proxima: Date.now() + tentativas * 60_000 } : {}) });
   }
+}
+
+function campoDaPendencia(data: Trabalho): Pendencia | undefined {
+  if (data.pendencia) return data.pendencia;
+  if (data.motivo === motivoVinculoAntigo) return 'vinculo';
+  if (data.motivo === motivoEndereco) return 'endereco';
+  if (data.motivo === motivoCompetencia) return 'competencia';
+  return undefined;
 }
 
 export async function listarReservasFiscais(antes: number, id?: string) {
@@ -191,8 +191,9 @@ export async function listarReservasFiscais(antes: number, id?: string) {
     const data = doc.data() as Trabalho;
     const [reservaSnap, ...notas] = await db.getAll(db.collection('reservas').doc(doc.id), ...(data.operacoes || []).map(id => db.collection('_fiscal_operacoes').doc(id)));
     const reserva = reservaSnap.data();
-    return { id: doc.id, pagoEm: data.pagoEm, estado: data.estado === 'programada' ? 'aguardando' : data.estado,
-      motivo: data.estado === 'programada' ? undefined : data.motivo,
+    const reavaliando = data.estado === 'programada' || data.motivo === motivoRateioAntigo;
+    return { id: doc.id, pagoEm: data.pagoEm, estado: reavaliando ? 'aguardando' : data.estado,
+      motivo: reavaliando ? undefined : data.motivo, pendencia: campoDaPendencia(data), parcelas: data.parcelas,
       nome: str(reserva?.nome), atividade: str(reserva?.atividade), data: str(reserva?.data, 10), horario: str(reserva?.horario, 15),
       centavos: centavosDaReserva(reserva?.valor), forma: str(reserva?.formaPagamento, 24), cancelada: reserva?.status !== 'pago',
       documentos: notas.filter(nota => nota.exists).map(operacaoPublica) };
@@ -209,9 +210,10 @@ export async function revisarReservaFiscal(id: string, revisao: Revisao) {
     const reserva = (await tx.get(db.collection('reservas').doc(id))).data();
     if (!job || !reserva) throw new FiscalError('Reserva fiscal não encontrada.', 404);
     if (job.estado !== 'pendencia' || job.operacoes?.length || job.lease) throw new FiscalError('A reserva já está em processamento.', 409);
-    if (revisao.trilhaCentavos !== undefined && (!Number.isSafeInteger(revisao.trilhaCentavos) || revisao.trilhaCentavos <= 0
-      || revisao.trilhaCentavos >= centavosDaReserva(reserva.valor))) throw new FiscalError('A parcela da trilha deve ser maior que zero e menor que o total pago.');
-    tx.update(ref, { estado: 'aguardando', revisao: { ...job.revisao, ...revisao }, motivo: FieldValue.delete(), tentativas: 0, proxima: Date.now(), atualizadoEm: Date.now() });
+    const campo = campoDaPendencia(job);
+    if (Object.keys(revisao).some(key => key !== campo)) throw new FiscalError('Preencha somente o dado solicitado para esta reserva.');
+    tx.update(ref, { estado: 'aguardando', revisao: { ...job.revisao, ...revisao }, motivo: FieldValue.delete(), pendencia: FieldValue.delete(),
+      tentativas: 0, proxima: Date.now(), atualizadoEm: Date.now() });
   });
   sinalizarPagamentoFiscal();
 }
@@ -236,11 +238,12 @@ export function iniciarFiscalReservas() {
         try {
           await registrarPagamentos(inicio);
           const fila = dbFiscal().collection(FILA);
-          const [pendentes, programadas] = await Promise.all([
+          const [pendentes, programadas, rateiosAntigos] = await Promise.all([
             fila.where('proxima', '<=', Date.now()).orderBy('proxima').limit(8).get(),
             fila.where('estado', '==', 'programada').limit(8).get(),
+            fila.where('motivo', '==', motivoRateioAntigo).limit(8).get(),
           ]);
-          const ids = new Set([...pendentes.docs, ...programadas.docs].map(job => job.id));
+          const ids = new Set([...pendentes.docs, ...programadas.docs, ...rateiosAntigos.docs].map(job => job.id));
           for (const id of ids) await prepararReserva(id).catch(() => undefined);
         } catch { /* O cursor permanece salvo para a próxima tentativa. */ }
       } while (novaRodada);

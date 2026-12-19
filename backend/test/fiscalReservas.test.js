@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { competenciaNfseReserva, perfisFiscaisReserva, prepararReserva, ratearReserva } = require('../dist/services/fiscalReservas');
+const { competenciaNfseReserva, prepararReserva } = require('../dist/services/fiscalReservas');
+const { perfisFiscaisReserva, ratearComposicao } = require('../dist/services/fiscalReservaComposicao');
 const { verificarPagamentoReserva } = require('../dist/services/fiscalReservaPagamento');
 const fiscalWorkflow = require('../dist/services/fiscalWorkflow');
 const { operacoesDaReserva } = fiscalWorkflow;
@@ -8,12 +9,21 @@ const firebaseAdmin = require('../dist/services/firebaseAdmin');
 const { FieldValue } = require('firebase-admin/firestore');
 const { configInicial } = require('../dist/services/fiscalDocument');
 
-test('reconhece experiências e exige rateio exato do combo', () => {
+const precos = {
+  brunch: { nome: 'Brunch Gastronômico', precosPorTipo: { adulto: 130, crianca: 55, cortesia: 0 } },
+  trilha: { nome: 'Trilha Ecológica', precosPorTipo: { adulto: 40, crianca: 20, cortesia: 0 } },
+  combo: { pacoteIds: ['brunch', 'trilha'], precosPorTipo: { adulto: 160, crianca: 70, cortesia: 0 } },
+};
+const grupo = { tipo: 'combo', refId: 'combo', pacoteIds: precos.combo.pacoteIds, participantesPorTipo: { adulto: 1, crianca: 1, cortesia: 1 }, participantes: 3 };
+test('calcula o combo pelas categorias, inclui a cortesia e concilia o valor pago em centavos', () => {
   assert.deepEqual(perfisFiscaisReserva(['Trilha Ecológica', 'Brunch Gastronômico']), ['trilha', 'brunch']);
-  assert.deepEqual(ratearReserva(4000, ['trilha']), { trilha: 4000, brunch: 0 });
   assert.throws(() => perfisFiscaisReserva(['Outro passeio']), /classificação/);
-  assert.throws(() => ratearReserva(16001, ['trilha', 'brunch']), /rateio/);
-  assert.deepEqual(ratearReserva(16001, ['trilha', 'brunch'], 3000), { trilha: 3000, brunch: 13001 });
+  const pacotes = new Map([['brunch', precos.brunch], ['trilha', precos.trilha]]);
+  const combos = new Map([['combo', precos.combo]]);
+  const avulso = { tipo: 'pacote', refId: 'trilha', pacoteIds: ['trilha'], participantesPorTipo: { crianca: 1 }, participantes: 1 };
+  assert.deepEqual(ratearComposicao(23000, [grupo], pacotes, combos), { trilha: 5632, brunch: 17368 });
+  assert.deepEqual(ratearComposicao(25000, [grupo, avulso], pacotes, combos), { trilha: 7632, brunch: 17368 });
+  assert.throws(() => ratearComposicao(23001, [grupo], pacotes, combos), /fechar com o total pago/);
 });
 
 test('só aceita pagamento efetivo do mesmo pedido e valor sem estorno', async () => {
@@ -75,6 +85,7 @@ test('reserva futura já programada dispara imediatamente após confirmar o paga
   const snapshot = ref => ({ id: ref.id, exists: dados.has(ref.key), data: () => dados.get(ref.key), get: field => dados.get(ref.key)?.[field] });
   let transacao = Promise.resolve();
   const banco = {
+    getAll: async (...refs) => refs.map(snapshot),
     collection: prefix => ({ doc: id => {
       const ref = { id, key: `${prefix}/${id}` };
       return { ...ref, get: async () => snapshot(ref) };
@@ -103,9 +114,12 @@ test('reserva futura já programada dispara imediatamente após confirmar o paga
   Object.assign(process.env, { ASAAS_API_KEY: 'fixture', NOTAS_DEV_API_KEY: 'fixture', NOTAS_DEV_EMPRESA_ID: 'fixture' });
   t.after(() => { for (const [campo, valor] of Object.entries(antes)) { if (valor === undefined) delete process.env[campo]; else process.env[campo] = valor; } });
   t.mock.method(global, 'fetch', async url => {
-    if (url.endsWith('/payments/pay_exemplo')) return Response.json({ id: 'pay_exemplo', externalReference: id, status: 'RECEIVED', value: 40, billingType: 'PIX' });
+    if (url.endsWith('/payments/pay_exemplo')) return Response.json({ id: 'pay_exemplo', externalReference: id, status: 'RECEIVED', value: dados.get(`reservas/${id}`).valor, billingType: 'PIX' });
+    if (url.endsWith('/billingInfo')) return Response.json({ pix: { endToEndIdentifier: 'E0000000000000000000000000000123', cnpjCredenciadora: '11222333000181' } });
     if (url.endsWith('/certificado')) return Response.json({ certificado: { definido: true, status: 'ok' } });
     if (url.endsWith('/prontidao')) return Response.json({ prontidao: { pronto: true } });
+    if (url.endsWith('/emitente')) return Response.json({ emitente: { ie: '123', uf: 'GO', crt: 1, csc_definido: true,
+      tipos_disponiveis: ['nfce'], series: [{ ambiente: 'producao', modelo: 'nfce', serie: 5, proximo: 1 }] } });
     assert.ok(url.endsWith('/saldo'));
     return Response.json({ notas_disponiveis: 6 });
   });
@@ -118,4 +132,18 @@ test('reserva futura já programada dispara imediatamente após confirmar o paga
   assert.equal(nota.ambiente, 'producao');
   assert.equal(nota.doc.payload.competencia_fiscal, '2026-12');
   assert.equal(nota.proxima, Date.now());
+
+  dados.delete(`_fiscal_operacoes/${disparos[0]}`);
+  disparos.length = 0;
+  dados.set(key, { pagamentoId: 'pay_exemplo', estado: 'pendencia', motivo: 'Informe a parcela da trilha conforme o rateio aprovado. O restante será lançado no brunch.' });
+  dados.set(`reservas/${id}`, { ...dados.get(`reservas/${id}`), valor: 230, gruposParticipacao: [grupo] });
+  dados.set('pacotes/brunch', precos.brunch);
+  dados.set('pacotes/trilha', precos.trilha);
+  dados.set('combos/combo', precos.combo);
+  dados.set('_fiscal_config/regras', { ...dados.get('_fiscal_config/regras'), brunch: { ...configInicial.brunch, aprovada: true } });
+  await Promise.all([prepararReserva(id), prepararReserva(id)]);
+  const reprocessada = dados.get(key);
+  assert.equal(reprocessada.estado, 'enviada', reprocessada.motivo);
+  assert.deepEqual(reprocessada.parcelas, { trilha: 5632, brunch: 17368 });
+  assert.equal(disparos.length, 2);
 });

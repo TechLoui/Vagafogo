@@ -32,6 +32,7 @@ import {
 import { registrarConclusaoJornadaReserva } from "./crmJourneys";
 import { registrarResultadoCampanhaReserva } from "./whatsappCampaigns";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
+import { guardarComposicaoFiscal } from "./fiscalReservaComposicao";
 import { concluirLeadAgenteComReserva, obterCheckoutAgente } from "./agentReservationTools";
 import { AffiliateError, affiliateHash, type CommercialAttribution } from "./affiliates";
 import { snapshotAffiliateContext, recordAffiliatePaymentEvidence } from "./affiliatesReferral";
@@ -1061,6 +1062,10 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
       commercialAttribution,
     });
     provisionalReservationId = reservaId;
+    if (!cobrancaData?.id && (pacoteIdsNormalizados.length > 1 || pacoteIdsDosGrupos.length > 1)) {
+      const firestore = obterFirestoreAdmin();
+      if (firestore) await guardarComposicaoFiscal(firestore, reservaId).catch(() => undefined);
+    }
     console.log("✅ Reserva criada com ID:");
 
     const dataHoje = new Date().toISOString().split("T")[0];

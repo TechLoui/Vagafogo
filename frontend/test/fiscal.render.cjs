@@ -111,12 +111,13 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
         pagoEm: Date.UTC(2026, 11, 19, 15), centavos: 4000, forma: 'PIX', estado: 'enviada',
         documentos: [{ id: 'reserva-nfse', notaId: '1138', centavos: 4000, modelo: 'nfse', estado: 'autorizada' }] },
       { id: 'reserva-combo', atividade: 'Brunch + Trilha', nome: 'Equipe de teste', pagoEm: Date.UTC(2026, 11, 19, 15), centavos: 16000,
-        forma: 'PIX', estado: 'pendencia', motivo: 'Informe a parcela da trilha.', documentos: [] }];
+        forma: 'PIX', estado: 'pendencia', pendencia: 'vinculo', motivo: 'O Asaas não retornou os dados do comprovante.',
+        parcelas: { brunch: 12235, trilha: 3765 }, documentos: [] }];
       return Response.json({ reservas: requestUrl.searchParams.has('id') ? reservas.filter(item => item.id === requestUrl.searchParams.get('id')) : reservas });
     }
     if (route === 'revisar') {
       assert.equal(requestUrl.pathname, '/crm/fiscal/emissao/reservas/reserva-combo/revisar');
-      assert.deepEqual(JSON.parse(options.body), { trilhaCentavos: 3000 });
+      assert.deepEqual(JSON.parse(options.body), {});
       return Response.json({ estado: 'aguardando' });
     }
     const fixtures = {
@@ -262,7 +263,9 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.match(text(), /Revisão necessária/);
     await act(async () => button('PDF').props.onClick());
     assert.equal(exportedFilename, 'nfse-1138.pdf');
-    await act(async () => view.root.findByProps({ placeholder: '0,00' }).props.onChange({ target: { value: '30,00' } }));
+    assert.match(text(), /Dados do comprovante/);
+    assert.match(text(), /R\$\s*122,35/);
+    assert.doesNotMatch(text(), /Parcela da trilha|Competência da NFS-e|Endereço fiscal em Goiás/);
     await act(async () => view.root.findAllByType('form')[1].props.onSubmit({ preventDefault() {} }));
     assert.ok(calls.some(url => url.endsWith('/reserva-combo/revisar')));
     await act(async () => view.root.findByProps({ placeholder: 'Cole o código da reserva' }).props.onChange({ target: { value: 'reserva-autorizada' } }));

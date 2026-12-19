@@ -653,7 +653,10 @@
 .fiscal-reserva-review { margin: 10px 13px 13px; border-top: 1px solid var(--f-border); padding-top: 9px; }
 .fiscal-reserva-review summary { cursor: pointer; font-weight: 650; color: var(--f-accent); }
 .fiscal-reserva-review summary svg { display: inline; vertical-align: -.15em; }
-.fiscal-reserva-review form > details { background: #f7f6ef; border-radius: 9px; padding: 8px; margin-bottom: 6px; }
+.fiscal-reserva-review form > fieldset { min-width: 0; background: #f7f6ef; border-radius: 9px; padding: 8px; margin-bottom: 6px; }
+.fiscal-reserva-parcelas { display: flex; flex-wrap: wrap; gap: 8px 24px; padding: 10px 13px; margin: 0; border-bottom: 1px solid var(--f-border); }
+.fiscal-reserva-parcelas > div { display: flex; gap: 8px; align-items: baseline; }
+.fiscal-reserva-parcelas dd { margin: 0; font-weight: 650; }
 .fiscal-reserva-review form > button { margin-top: 4px; min-height: 40px; }
 @media (max-width: 540px) {
   .fiscal-reserva-nota-acoes { width: 100%; justify-content: space-between; }

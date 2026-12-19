@@ -5,7 +5,8 @@ import type { FiscalRequest } from './FiscalBalcao';
 import { baixarDocumentoFiscal, verificarOperacaoFiscal, type FormatoFiscal, type OperacaoFiscal } from './fiscalDocumentos';
 
 type ReservaFiscal = { id: string; pagoEm: number; estado: string; motivo?: string; nome: string; atividade: string;
-  data: string; horario: string; centavos: number; forma: string; cancelada: boolean; documentos: OperacaoFiscal[] };
+  data: string; horario: string; centavos: number; forma: string; cancelada: boolean; documentos: OperacaoFiscal[];
+  pendencia?: 'composicao' | 'competencia' | 'vinculo' | 'endereco'; parcelas?: { brunch: number; trilha: number } };
 const situacoes: Record<string, string> = {
   aguardando: 'Em conferência', programada: 'Em conferência', pendencia: 'Revisão necessária', pronta: 'Na fila', pronto: 'Na fila',
   enviando: 'Enviando', pendente: 'Aguardando autorização', autorizada: 'Autorizada', falhou: 'Falha no envio', rejeitada: 'Rejeitada',
@@ -22,23 +23,21 @@ const camposEndereco = [['logradouro', 'Rua ou avenida'], ['numero', 'Número'],
 function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; reserva: ReservaFiscal; onDone: () => void }) {
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
-  const [trilha, setTrilha] = useState('');
   const [competencia, setCompetencia] = useState('');
   const [instituicao, setInstituicao] = useState('');
   const [autorizacao, setAutorizacao] = useState('');
   const [endereco, setEndereco] = useState<Record<string, string>>({});
-  const parcela = /^\d+(?:[,.]\d{1,2})?$/.test(trilha.trim()) ? Math.round(Number(trilha.trim().replace(',', '.')) * 100) : 0;
+  const pendencia = reserva.pendencia;
   async function salvar(event: FormEvent) {
     event.preventDefault();
     if (salvando) return;
     setErro('');
-    if (trilha && !(parcela > 0 && parcela < reserva.centavos)) { setErro('Informe um valor de trilha menor que o total da reserva.'); return; }
     setSalvando(true);
     try {
       await request(`emissao/reservas/${reserva.id}/revisar`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...(trilha ? { trilhaCentavos: parcela } : {}), ...(instituicao || autorizacao ? { instituicao, autorizacao } : {}),
-          ...(competencia ? { competencia } : {}),
-          ...(Object.values(endereco).some(Boolean) ? { endereco: { ...endereco, uf: 'GO' } } : {}) }) });
+        body: JSON.stringify({ ...(pendencia === 'vinculo' && (instituicao || autorizacao) ? { instituicao, autorizacao } : {}),
+          ...(pendencia === 'competencia' && competencia ? { competencia } : {}),
+          ...(pendencia === 'endereco' && Object.values(endereco).some(Boolean) ? { endereco: { ...endereco, uf: 'GO' } } : {}) }) });
       onDone();
     } catch (error) { setErro(error instanceof Error ? error.message : 'Não foi possível encaminhar a revisão.'); }
     finally { setSalvando(false); }
@@ -46,26 +45,21 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
   return <details className="fiscal-reserva-review">
     <summary><LuSettings2 aria-hidden="true" /> Revisar emissão</summary>
     <form onSubmit={salvar}>
-      <p className="fiscal-help">Preencha os dados solicitados no aviso. Se a configuração já foi corrigida, selecione Reavaliar emissão.</p>
-      <details>
-        <summary>Rateio do combo</summary>
-        <div className="fiscal-form-grid"><label>Parcela da trilha (R$)<input inputMode="decimal" value={trilha} placeholder="0,00" onChange={e => setTrilha(e.target.value)} /></label>
-          <p>Parcela do brunch <strong>{trilha && parcela > 0 && parcela < reserva.centavos ? money.format((reserva.centavos - parcela) / 100) : '—'}</strong></p></div>
-      </details>
-      <details>
-        <summary>Competência da NFS-e</summary>
+      <p className="fiscal-help">O painel reaproveita os dados da reserva e do pagamento. Após resolver o aviso acima, selecione Reavaliar emissão.</p>
+      {pendencia === 'competencia' && <fieldset className="fiscal-line">
+        <legend>Competência da NFS-e</legend>
         <div className="fiscal-form-grid"><label>Competência confirmada pela contabilidade<input type="month" value={competencia} onChange={e => setCompetencia(e.target.value)} /></label></div>
-      </details>
-      <details>
-        <summary>Vínculo do pagamento eletrônico</summary>
+      </fieldset>}
+      {pendencia === 'vinculo' && <fieldset className="fiscal-line">
+        <legend>Dados do comprovante</legend>
         <div className="fiscal-form-grid"><label>CNPJ da instituição<input inputMode="numeric" maxLength={18} value={instituicao} onChange={e => setInstituicao(e.target.value)} /></label>
           <label>Autorização da transação<input maxLength={32} value={autorizacao} onChange={e => setAutorizacao(e.target.value)} /></label></div>
-      </details>
-      <details>
-        <summary>Endereço fiscal em Goiás</summary>
+      </fieldset>}
+      {pendencia === 'endereco' && <fieldset className="fiscal-line">
+        <legend>Endereço fiscal em Goiás</legend>
         <div className="fiscal-form-grid">{camposEndereco.map(([key, label]) => <label key={key}>{label}<input maxLength={key === 'codigo_municipio' ? 7 : key === 'cep' ? 9 : 60}
           inputMode={key === 'codigo_municipio' || key === 'cep' ? 'numeric' : undefined} value={endereco[key] || ''} onChange={e => setEndereco(current => ({ ...current, [key]: e.target.value }))} /></label>)}</div>
-      </details>
+      </fieldset>}
       {erro && <p className="fiscal-alert" role="alert">{erro}</p>}
       <button className="fiscal-primary" type="submit" disabled={salvando}><LuRefreshCw aria-hidden="true" /> {salvando ? 'Encaminhando…' : 'Reavaliar emissão'}</button>
     </form>
@@ -130,6 +124,11 @@ export function FiscalReservas({ request, podeRevisar, refresh }: { request: Fis
             <small><LuCreditCard aria-hidden="true" /> {formas[reserva.forma] || 'Asaas'} · {dataHora.format(reserva.pagoEm)}</small></div>
         </header>
         {reserva.cancelada && <p className="fiscal-notice">A reserva mudou de situação. Confira os documentos já enviados.</p>}
+        {!reserva.documentos.length && !!reserva.parcelas?.brunch && !!reserva.parcelas.trilha &&
+          <dl className="fiscal-reserva-parcelas" aria-label="Valores calculados para o combo">
+            <div><dt>Brunch</dt><dd>{money.format(reserva.parcelas.brunch / 100)}</dd></div>
+            <div><dt>Trilha</dt><dd>{money.format(reserva.parcelas.trilha / 100)}</dd></div>
+          </dl>}
         {reserva.documentos.length ? <ul className="fiscal-reserva-notas">{reserva.documentos.map(nota => <li key={nota.id}>
           <div className="fiscal-row-title"><FiscalIcon icon={LuFileText} tone="blue" /><div><strong>{modelos[nota.modelo]}</strong>
             <small>{money.format(nota.centavos / 100)} · {nota.referenciaVenda}</small>{nota.motivo && <p>{nota.motivo}</p>}</div></div>
@@ -141,7 +140,7 @@ export function FiscalReservas({ request, podeRevisar, refresh }: { request: Fis
             {['pendente', 'incerto', 'falha_emissor'].includes(nota.estado) && <button type="button" disabled={!!acao} onClick={() => void documento(nota)}><LuRefreshCw aria-hidden="true" /> Verificar</button>}
           </div>
         </li>)}</ul> : <div className="fiscal-reserva-estado">{status(reserva.estado)}{reserva.motivo && <p>{reserva.motivo}</p>}</div>}
-        {podeRevisar && reserva.estado === 'pendencia' && <RevisarReserva request={request} reserva={reserva} onDone={recarregar} />}
+        {podeRevisar && reserva.estado === 'pendencia' && !reserva.cancelada && <RevisarReserva key={reserva.pendencia} request={request} reserva={reserva} onDone={recarregar} />}
       </article>)}
     </div> : !erro && <div className="fiscal-empty"><LuCalendarCheck aria-hidden="true" /><h3>{filtro ? 'Reserva fiscal não encontrada' : 'Nenhuma reserva nesta consulta'}</h3>
       <p>{filtro ? 'Confira o código interno e se o pagamento entrou após a ativação do acompanhamento.' : 'Os novos pagamentos de reservas pelo Asaas aparecem aqui conforme são processados.'}</p></div>}
