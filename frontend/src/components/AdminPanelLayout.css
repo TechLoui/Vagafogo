@@ -70,7 +70,7 @@
   border-top: 1px solid var(--panel-border);
 }
 
-.admin-panel-navigation__tabs button,
+.admin-panel-navigation__tabs :is(button, a),
 .admin-panel-navigation__theme {
   display: flex;
   align-items: center;
@@ -83,16 +83,16 @@
   font-weight: 650;
 }
 
-.admin-panel-navigation__tabs button {
+.admin-panel-navigation__tabs :is(button, a) {
   flex-direction: column;
   gap: 0.15rem;
 }
 
 .admin-panel-navigation__tabs svg { width: 0.85rem; height: 0.85rem; flex: none; }
 .admin-panel-navigation__theme { grid-area: theme; width: 2.65rem; font-size: 1rem; border: 1px solid var(--panel-border); }
-.admin-panel-navigation button:hover { background: var(--panel-hover); color: var(--panel-text); }
+.admin-panel-navigation :is(button, a):hover { background: var(--panel-hover); color: var(--panel-text); }
 .admin-panel-navigation button[aria-current] { background: var(--panel-active); color: var(--panel-accent); }
-.admin-panel-navigation button:focus-visible,
+.admin-panel-navigation :is(button, a):focus-visible,
 .admin-section-heading button:focus-visible { outline: 2px solid var(--panel-accent); outline-offset: 2px; }
 
 .admin-dashboard-main {
@@ -557,9 +557,9 @@
     padding: 0.6rem 0.85rem;
   }
   .admin-panel-navigation__tabs { padding: 0; border: 0; }
-  .admin-panel-navigation__tabs button { flex-direction: row; gap: 0.4rem; font-size: 0.8rem; }
+  .admin-panel-navigation__tabs :is(button, a) { flex-direction: row; gap: 0.4rem; font-size: 0.8rem; }
 }
 
 @media (min-width: 400px) and (max-width: 639px) {
-  .admin-panel-navigation__tabs button { flex-direction: row; }
+  .admin-panel-navigation__tabs :is(button, a) { flex-direction: row; }
 }

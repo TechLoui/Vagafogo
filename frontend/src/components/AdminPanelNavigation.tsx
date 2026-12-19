@@ -1,10 +1,11 @@
 import type { IconType } from 'react-icons';
 import { FaMoon, FaSun } from 'react-icons/fa';
+import { Link } from 'react-router-dom';
 import logo from '../assets/logo.jpg';
 import './AdminPanelLayout.css';
 
 type Props<T extends string> = {
-  tabs: ReadonlyArray<{ id: T; label: string; icon: IconType }>;
+  tabs: ReadonlyArray<({ id: T } | { href: string }) & { label: string; icon: IconType }>;
   activeTab: T;
   onSelect: (tab: T) => void;
   theme: 'dark' | 'light';
@@ -23,17 +24,21 @@ export default function AdminPanelNavigation<T extends string>({
         <img src={logo} alt="Vagafogo" width={42} height={42} />
       </div>
       <nav className="admin-panel-navigation__tabs" aria-label="Abas do painel">
-        {tabs.map(({ id, label, icon: Icon }) => (
+        {tabs.map((tab) => {
+          const { label, icon: Icon } = tab;
+          if ('href' in tab) return <Link to={tab.href} key={tab.href}><Icon aria-hidden="true" /><span>{label}</span></Link>;
+          return (
           <button
-            key={id}
+            key={tab.id}
             type="button"
-            aria-current={activeTab === id ? 'page' : undefined}
-            onClick={() => onSelect(id)}
+            aria-current={activeTab === tab.id ? 'page' : undefined}
+            onClick={() => onSelect(tab.id)}
           >
             <Icon aria-hidden="true" />
             <span>{label}</span>
           </button>
-        ))}
+          );
+        })}
       </nav>
       <button
         type="button"

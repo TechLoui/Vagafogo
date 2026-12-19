@@ -1,5 +1,7 @@
-import { createBrowserRouter } from "react-router-dom";
+import { createBrowserRouter, redirect } from "react-router-dom";
 import { AppLayout, PageLoader } from "./components/AppLayout";
+import { Seo } from "./components/Seo";
+import { FISCAL_LOGIN_PATH, FISCAL_PORTAL_PATH } from "./features/fiscal/fiscalNavigation";
 
 export const router = createBrowserRouter([
   {
@@ -116,6 +118,7 @@ export const router = createBrowserRouter([
       },
       {
         path: "/admin",
+        loader: ({ request }) => new URL(request.url).searchParams.get('aba') === 'fiscal' ? redirect(FISCAL_PORTAL_PATH) : null,
         lazy: async () => {
           const [{ Admin }, { ProtectedRoute }] = await Promise.all([
             import("./pages/Admin"),
@@ -193,5 +196,33 @@ export const router = createBrowserRouter([
         },
       },
     ],
+  },
+  {
+    path: FISCAL_PORTAL_PATH,
+    hydrateFallbackElement: <PageLoader />,
+    lazy: async () => {
+      const { FiscalAccess } = await import('./features/fiscal/FiscalAccess');
+      function ProtectedFiscalPortal() {
+        return <>
+          <Seo path={FISCAL_PORTAL_PATH} title="Notas fiscais | Vagafogo" description="Painel restrito de notas fiscais da Vagafogo." noindex />
+          <FiscalAccess />
+        </>;
+      }
+      return { Component: ProtectedFiscalPortal };
+    },
+  },
+  {
+    path: FISCAL_LOGIN_PATH,
+    hydrateFallbackElement: <PageLoader />,
+    lazy: async () => {
+      const { LoginAdmin } = await import('./pages/LoginAdmin');
+      function FiscalLogin() {
+        return <>
+          <Seo path={FISCAL_LOGIN_PATH} title="Acesso fiscal | Vagafogo" description="Acesso restrito ao painel de notas fiscais da Vagafogo." noindex />
+          <LoginAdmin fiscal />
+        </>;
+      }
+      return { Component: FiscalLogin };
+    },
   },
 ]);

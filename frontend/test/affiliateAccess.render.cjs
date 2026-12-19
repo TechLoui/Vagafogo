@@ -39,7 +39,7 @@ async function buildRuntime(realPortal = false) {
   const build = await esbuild.build({
     stdin: { contents: entry, resolveDir: frontend, loader: 'tsx' },
     bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic',
-    define: { 'process.env.NODE_ENV': '"test"' }, logLevel: 'silent',
+    define: { 'process.env.NODE_ENV': '"test"', 'import.meta.env': '{}' }, logLevel: 'silent',
     plugins: [{ name: 'isolated-account-access-fixture', setup(builder) {
       builder.onResolve({ filter: /^react(?:-dom)?(?:\/.*)?$/ }, (args) => ({ path: projectRequire.resolve(args.path) }));
       builder.onResolve({ filter: /^react-router-dom$/ }, (args) => args.importer.replace(/\\/g, '/').endsWith('/src/routes.tsx')
@@ -56,7 +56,7 @@ async function buildRuntime(realPortal = false) {
       });
       builder.onLoad({ filter: /.*/, namespace: 'qa' }, (args) => {
         let contents;
-        if (args.path === 'route-config') contents = 'export const createBrowserRouter = routes => routes;';
+        if (args.path === 'route-config') contents = 'export const createBrowserRouter = routes => routes; export const redirect = location => new Response(null, { status: 302, headers: { Location: location } });';
         else if (args.path === 'session') contents = "import {createContext,useContext} from 'react'; export const SessionContext=createContext(null); export const AffiliateProfileContext=createContext(null); export const useAffiliateSession=()=>useContext(SessionContext); export const useAffiliateProfile=()=>useContext(AffiliateProfileContext);";
         else if (args.path === 'auth') contents = 'let implementation={}; export const setAuth=value=>{implementation=value;}; export const signOut=(...args)=>implementation.signOut(...args); export const signInWithEmailAndPassword=(...args)=>implementation.signIn(...args);';
         else if (args.path === 'firebase') contents = 'export const auth={};';
@@ -573,7 +573,8 @@ test('agency creates and renames only its official link without a vendor or any 
 test('every real static application route remains reserved from official agency slugs', () => {
   const children = runtime.routeConfig[0].children;
   assert.ok(children.some((route) => route.path === '/:agencySlug'), 'The public official link must have a real application route');
-  const bases = new Set(children.map((route) => route.path?.split('/').find(Boolean)).filter((part) => part && part !== '*' && !part.startsWith(':')));
+  const routes = [...children, ...runtime.routeConfig];
+  const bases = new Set(routes.map((route) => route.path?.split('/').find(Boolean)).filter((part) => part && part !== '*' && !part.startsWith(':')));
   for (const base of bases) {
     assert.equal(runtime.agencySlugFromPath('/' + base), null, `${base} must not become an agency slug`);
     assert.equal(runtime.agencySlugFromPath('/' + base.toUpperCase()), null, `${base} must be reserved case-insensitively`);

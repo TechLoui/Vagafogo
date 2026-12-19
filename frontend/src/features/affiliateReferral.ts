@@ -25,7 +25,7 @@ export const subscribeAffiliateReferral = (listener: () => void) => {
 };
 const notifyReferral = () => { referralListeners.forEach((listener) => listener()); };
 
-const RESERVED_PATHS = new Set(['admin', 'agente', 'agencia', 'afiliados', 'api', 'assets', 'brunch', 'crm', 'educacao-ambiental', 'formulario', 'historia', 'index', 'login', 'minha-reserva', 'parceiro', 'planeje-sua-visita', 'reservar', 'trilha', 'output', 'backend', 'frontend', 'public', 'static']);
+const RESERVED_PATHS = new Set(['admin', 'agente', 'agencia', 'afiliados', 'api', 'assets', 'brunch', 'crm', 'educacao-ambiental', 'fauna-e-flora', 'galeria', 'telao-vagafogo', 'nf-vagafogo', 'formulario', 'historia', 'index', 'login', 'minha-reserva', 'parceiro', 'planeje-sua-visita', 'reservar', 'trilha', 'output', 'backend', 'frontend', 'public', 'static']);
 const canonicalSlug = (value: unknown) => typeof value === 'string' && value.length >= 3 && value.length <= 60
   && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value) && !RESERVED_PATHS.has(value) ? value : null;
 export const agencySlugFromPath = (pathname: string): string | null => {

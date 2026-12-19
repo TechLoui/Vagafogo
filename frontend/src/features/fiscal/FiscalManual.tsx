@@ -1,0 +1,46 @@
+import { FaFileAlt, FaPrint, FaShieldAlt } from 'react-icons/fa';
+import { useRef } from 'react';
+
+const steps = [
+  ['Identifique a venda', 'Em Emissão manual, escolha produtos de balcão, brunch ou trilha. Busque o item no catálogo e ajuste a quantidade e o valor para o que foi cobrado.'],
+  ['Preencha os dados fiscais', 'Informe a referência da venda, o cliente e os campos exibidos pelo modelo. Para pagamentos eletrônicos, use a instituição e a autorização do comprovante.'],
+  ['Revise e confirme', 'Confira o tipo de nota, o ambiente, os itens e o total. Em produção, o administrador revisa e confirma a emissão oficial.'],
+  ['Acompanhe e baixe', 'Em Acompanhamento, consulte o retorno do emissor. Com a nota autorizada, baixe PDF e XML. Para consultar outras NFS-e, abra Histórico de serviços.'],
+];
+const faq = [
+  ['Qual documento escolher?', 'Trilha usa NFS-e. Brunch e produtos de balcão usam NFC-e ou NF-e conforme a operação. A contabilidade deve confirmar a classificação e a regra aplicada a cada venda.'],
+  ['Como salvar e retomar uma venda?', 'Use Salvar rascunho e depois Rascunhos → Retomar. A equipe fiscal pode abrir o mesmo rascunho. Os itens e valores ficam salvos. Preencha os dados do cliente e do comprovante ao concluir.'],
+  ['Como emitir brunch e trilha na mesma venda?', 'Faça uma emissão para o brunch e outra para a trilha, cada uma com o valor da sua parte e uma referência de venda distinta.'],
+  ['O que fazer com uma nota rejeitada?', 'Leia o motivo em Acompanhamento. Corrija a causa e, se a nota foi rejeitada, use a mesma referência ao preparar a correção. Se o envio estiver pendente ou incerto, consulte a operação antes de reenviar.'],
+  ['Onde atualizar o catálogo e as regras?', 'Em Configuração fiscal, confira o cadastro do emissor, as regras do brunch e da trilha e a importação CPlug. Revise a classificação e valide uma prévia antes de confirmar a emissão.'],
+  ['E as vendas do Asaas?', 'O Asaas já emite as notas das vendas dele. Use o painel nas vendas de balcão que ainda precisam de nota.'],
+];
+
+export function FiscalManual() {
+  const manual = useRef<HTMLDivElement>(null);
+  function print() {
+    const closed = Array.from(manual.current?.querySelectorAll('details:not([open])') ?? []);
+    closed.forEach(item => item.setAttribute('open', ''));
+    try { window.print(); }
+    finally { closed.forEach(item => item.removeAttribute('open')); }
+  }
+  return <div className="fiscal-manual" ref={manual}>
+    <section className="fiscal-box fiscal-manual-intro">
+      <div><h2>Manual do painel fiscal</h2><p>Guia de operação da Vagafogo para a equipe e a contabilidade.</p></div>
+      <button type="button" onClick={print}><FaPrint aria-hidden="true" /> Imprimir ou salvar em PDF</button>
+    </section>
+    <div className="fiscal-help-layout">
+      <article className="fiscal-box"><h2>Da venda ao documento fiscal</h2><ol className="fiscal-steps">{steps.map(([title, detail], i) => <li key={title}><span aria-hidden="true">{i + 1}</span><div><strong>{title}</strong><p>{detail}</p></div></li>)}</ol></article>
+      <article className="fiscal-box fiscal-manual-roles"><h2>Quem faz o quê</h2>
+        <div><FaFileAlt aria-hidden="true" /><div><h3>Contador</h3><p>Consulta notas e documentos, atualiza o cadastro fiscal e prepara rascunhos para revisão.</p></div></div>
+        <div><FaShieldAlt aria-hidden="true" /><div><h3>Administrador</h3><p>Gerencia os acessos e confirma o envio oficial das notas preparadas.</p></div></div>
+        <p className="fiscal-notice">Use homologação para treinar. Os testes ficam separados da emissão oficial.</p>
+      </article>
+    </div>
+    <section className="fiscal-box fiscal-manual-faq" aria-label="Dúvidas frequentes">
+      <h2>Dúvidas frequentes</h2>
+      {faq.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
+      <a href="https://notas.dev/app/suporte" target="_blank" rel="noopener noreferrer">Suporte do Notas Dev ↗</a>
+    </section>
+  </div>;
+}

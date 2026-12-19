@@ -49,6 +49,7 @@ import AdminSectionOptions from './AdminSectionOptions';
 import { idadeParticipanteValida, limitesIdade, normalizarLimiteIdade, tipoEhInfantil, tipoExigeIdades } from '../utils/idadeParticipante';
 import { ReservaIdentificacaoBadges } from './ReservaIdentificacaoBadges';
 import { AgencyReservationBadge } from './AgencyReservationBadge';
+import { FISCAL_PORTAL_PATH } from '../features/fiscal/fiscalNavigation';
 import './AdminCatalog.css';
 import './AdminDashboardTheme.css';
 
@@ -59,7 +60,6 @@ import localizedFormat from 'dayjs/plugin/localizedFormat';
 const AdminForms = React.lazy(() =>
   import('../features/forms/AdminForms').then((module) => ({ default: module.AdminForms })),
 );
-const AdminFiscal = React.lazy(() => import('../features/fiscal/AdminFiscal'));
 
 dayjs.extend(localizedFormat);
 
@@ -480,7 +480,6 @@ type AdminAba =
   | 'email'
   | 'whatsapp'
   | 'formularios'
-  | 'fiscal'
   | 'configuracoes';
 
 type WhatsappConnectionStatus = 'idle' | 'initializing' | 'qr' | 'ready' | 'auth_failure' | 'disconnected';
@@ -1646,7 +1645,7 @@ const adminTabs = [
   { id: 'pacotes', label: 'Pacotes', icon: FaLayerGroup },
   { id: 'tipos_clientes', label: 'Clientes', icon: FaUsers },
   { id: 'formularios', label: 'Formulários', icon: FaClipboardList },
-  { id: 'fiscal', label: 'Notas fiscais', icon: FaFilePdf },
+  { href: FISCAL_PORTAL_PATH, label: 'Notas fiscais', icon: FaFilePdf },
   { id: 'email', label: 'E-mail', icon: FaEnvelope },
   { id: 'whatsapp', label: 'WhatsApp', icon: FaWhatsapp },
   { id: 'configuracoes', label: 'Site', icon: FaCog },
@@ -1661,7 +1660,8 @@ export default function AdminDashboard() {
   const [aba, setAba] = useState<AdminAba>(() => {
     if (typeof window === 'undefined') return 'reservas';
     const requestedTab = new URLSearchParams(window.location.search).get('aba');
-    return adminTabs.find(({ id }) => id === requestedTab)?.id ?? 'reservas';
+    const tab = adminTabs.find((item) => 'id' in item && item.id === requestedTab);
+    return tab && 'id' in tab ? tab.id : 'reservas';
   });
 
   const [temaPainel, setTemaPainel] = useState<'dark' | 'light'>(() => {
@@ -15287,7 +15287,6 @@ export default function AdminDashboard() {
         </section>
       )}
 
-      {aba === 'fiscal' && <React.Suspense fallback={<p role="status">Carregando notas fiscais…</p>}><AdminFiscal /></React.Suspense>}
 
       {aba === 'formularios' && (
         <React.Suspense fallback={<div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Carregando formulários...</div>}>

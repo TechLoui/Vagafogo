@@ -182,6 +182,20 @@ const pages = [
     noindex: true,
   },
   {
+    outputPath: "nf-vagafogo/index.html",
+    title: "Notas fiscais | Vagafogo",
+    description: "Painel restrito de notas fiscais da Vagafogo.",
+    canonicalPath: "/nf-vagafogo",
+    noindex: true,
+  },
+  {
+    outputPath: "nf-vagafogo/login/index.html",
+    title: "Acesso fiscal | Vagafogo",
+    description: "Acesso restrito ao painel de notas fiscais da Vagafogo.",
+    canonicalPath: "/nf-vagafogo/login",
+    noindex: true,
+  },
+  {
     outputPath: "login/index.html",
     title: "Acesso administrativo | Santuário Vagafogo",
     description: "Acesso restrito à equipe do Santuário Vagafogo.",

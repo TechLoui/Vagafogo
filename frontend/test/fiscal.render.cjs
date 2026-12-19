@@ -12,6 +12,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   const built = await esbuild.build({
     stdin: { contents: `export * as React from 'react'; export {create,act} from ${JSON.stringify(rendererPath)}; export {default as Fiscal} from './src/features/fiscal/AdminFiscal';`, loader: 'tsx', resolveDir: frontend },
     bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic',
+    loader: { '.jpg': 'empty', '.png': 'empty', '.webp': 'empty' },
     define: { 'import.meta.env': '{"VITE_API_BASE":"https://fixture.invalid"}', 'process.env.NODE_ENV': '"test"' },
     plugins: [{ name: 'fiscal-fixture', setup(build) {
       build.onResolve({ filter: /(?:^|\/)firebase$/ }, () => ({ path: 'auth', namespace: 'fixture' }));
@@ -30,7 +31,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   URL.createObjectURL = blob => { exportedBlob = blob; return 'blob:fiscal-fixture'; };
   const calls = []; global.IS_REACT_ACT_ENVIRONMENT = true;
   global.fetch = async (url, options) => {
-    calls.push(String(url)); assert.equal(options.headers.Authorization, 'Bearer fixture-token');
+    calls.push(String(url)); assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer fixture-token');
     const route = new URL(url).pathname.split('/').at(-1);
     if (route === 'previa' || route === 'confirmar') assert.equal(options.method, 'POST');
     else assert.equal(options.method, undefined);
@@ -51,13 +52,14 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   };
   let view;
   const text = () => JSON.stringify(view.toJSON());
-  const button = label => view.root.findAllByType('button').find(b => b.children.some(child => typeof child === 'string' && child.trim() === label));
+  const directText = (node, label) => node.children.some(child => typeof child === 'string' && child.trim() === label);
+  const button = label => view.root.findAllByType('button').find(b => directText(b, label) || b.findAllByType('span').some(s => directText(s, label)));
   try {
     await act(async () => { view = create(React.createElement(Fiscal)); });
-    assert.match(text(), /Conexão verificada/); assert.match(text(), /Aguardando envio/); assert.match(text(), /Cliente de teste/);
+    assert.match(text(), /Conexão verificada/); assert.match(text(), /Aguardando envio/); assert.doesNotMatch(text(), /Cliente de teste/);
     await act(async () => button('Configuração fiscal').props.onClick());
     assert.match(text(), /Cadastro e orientação/); assert.doesNotMatch(text(), /Cliente de teste/);
-    await act(async () => button('Histórico e documentos').props.onClick());
+    await act(async () => button('Histórico de serviços').props.onClick());
     assert.match(text(), /Cliente de teste/);
     await act(async () => view.root.findAllByType('input').find(i => i.props.type === 'search').props.onChange({ target: { value: 'inexistente' } }));
     assert.doesNotMatch(text(), /Cliente de teste/);
@@ -74,9 +76,11 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.match(text(), /Da venda ao documento fiscal/);
     assert.equal(view.root.findAllByType('details').length, 6);
     assert.ok(calls.every(url => !url.includes('/avulsa') && !url.includes('cancelar')));
-    await act(async () => button('Emissão manual').props.onClick());
-    const trilha = view.root.findAllByType('button').find(b => b.props['aria-pressed'] === false && b.findAllByType('strong').some(s => s.children.includes('Trilha')));
+    await act(async () => button('Visão geral').props.onClick());
+    const trilha = view.root.findAllByType('button').find(b => b.props.className === 'fiscal-portal-sale' && b.findAllByType('strong').some(s => s.children.includes('Trilha')));
     await act(async () => trilha.props.onClick());
+    assert.match(text(), /NFS-e · serviço/);
+    assert.ok(view.root.findAllByType('button').some(b => b.props['aria-pressed'] === true && b.findAllByType('strong').some(s => s.children.includes('Trilha'))));
     await act(async () => view.root.findAllByType('input').find(i => i.props.inputMode === 'decimal').props.onChange({ target: { value: '40,00' } }));
     await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
     assert.match(text(), /CPF ou CNPJ/);
