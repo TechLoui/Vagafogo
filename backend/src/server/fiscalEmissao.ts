@@ -3,7 +3,7 @@ import { exigirAdminFiscal, FISCAL_ACCESS_COLLECTION, fiscalEmail, obterIdentida
 import { obterAuthAdmin } from '../services/firebaseAdmin';
 import { lerCatalogoCPlug } from '../services/fiscalCatalogo';
 import { digits, documentoValido, FiscalError, lerPreferencias, safeId, str, validarEndereco } from '../services/fiscalDocument';
-import { confirmarPrevia, configFiscal, configRef, criarPrevia, dbFiscal, lerConfig,
+import { confirmarCaixaTeste, consultarCaixaTeste, criarPreviaCaixaTeste, confirmarPrevia, configFiscal, configRef, criarPrevia, dbFiscal, lerConfig,
   listarOperacoes, processarOperacaoFiscal, verificarOperacao } from '../services/fiscalWorkflow';
 import { consultarNotasDev, seriesProducaoNotasDev } from '../services/notasDev';
 import { fiscalDraftRef, listarRascunhos, salvarRascunho, excluirRascunho } from '../services/fiscalDrafts';
@@ -177,6 +177,19 @@ export function montarRotasEmissaoFiscal(router: Router) {
   }));
   router.post('/emissao/previa', wrap(async (req, res) => {
     res.status(201).json(await criarPrevia(req.body || {}, obterIdentidadeFiscal(res).uid));
+  }));
+  router.post('/emissao/caixa-teste/previa', wrap(async (req, res) => {
+    res.status(201).json(await criarPreviaCaixaTeste(req.body || {}, obterIdentidadeFiscal(res).uid));
+  }));
+  router.post('/emissao/caixa-teste/confirmar', wrap(async (req, res) => {
+    const { token, resultado } = req.body || {};
+    if (resultado !== 'aprovado' && resultado !== 'recusado') throw new FiscalError('Selecione o resultado do pagamento de teste.');
+    const venda = await confirmarCaixaTeste(validaId(token), obterIdentidadeFiscal(res).uid, resultado);
+    res.status(venda.aprovado ? 202 : 200).json({ aprovado: venda.aprovado, vendaId: venda.vendaId });
+    for (const id of venda.operacoes) void processarOperacaoFiscal(id).catch(() => undefined);
+  }));
+  router.get('/emissao/caixa-teste/:id', wrap(async (req, res) => {
+    res.json(await consultarCaixaTeste(validaId(req.params.id), obterIdentidadeFiscal(res).uid));
   }));
   router.post('/emissao/confirmar', wrap(async (req, res) => {
     if (req.body?.confirmado !== true) throw new FiscalError('Confirme a revisão antes de enviar.');

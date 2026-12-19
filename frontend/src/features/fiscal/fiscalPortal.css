@@ -660,6 +660,33 @@
   .fiscal-reserva-filtros button { flex: 1; justify-content: center; }
 }
 
+.fiscal-portal .fiscal-caixa-itens { display: grid; gap: 6px; list-style: none; padding: 0; margin: 12px 0 0; }
+.fiscal-caixa-itens li {
+  display: grid; grid-template-columns: minmax(130px, 1fr) minmax(54px, 84px) minmax(95px, 134px) auto;
+  gap: 9px; align-items: end; padding: 8px 10px; border: 1px solid var(--f-border); border-radius: 10px; background: var(--f-surface);
+}
+.fiscal-caixa-itens li > div { overflow-wrap: anywhere; align-self: center; }
+.fiscal-caixa-itens small { display: block; color: var(--f-muted); margin-top: 3px; }
+.fiscal-caixa-itens button { min-height: 40px; }
+.fiscal-caixa-misto .fiscal-stage-block > button { margin-top: 8px; }
+.fiscal-caixa-totais {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0;
+}
+.fiscal-caixa-totais > div { padding: 9px 11px; border: 1px solid var(--f-border); border-radius: 10px; background: var(--f-surface); }
+.fiscal-caixa-totais > div:last-child { background: var(--f-soft); }
+.fiscal-caixa-totais dt { color: var(--f-muted); font-size: .82rem; }
+.fiscal-caixa-totais dd { margin: 3px 0 0; font-weight: 750; }
+.fiscal-caixa-acoes { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
+.fiscal-caixa-acoes button { min-height: 42px; }
+.fiscal-caixa-misto .fiscal-reserva-notas { border: 1px solid var(--f-border); border-radius: 12px; }
+@media(max-width: 575px) {
+  .fiscal-caixa-itens li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .fiscal-caixa-itens li > div { grid-column: 1 / -1; }
+  .fiscal-caixa-totais { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fiscal-caixa-totais > div:last-child { grid-column: 1 / -1; }
+  .fiscal-caixa-acoes button { flex: 1 0 auto; justify-content: center; }
+}
+
 .fiscal-portal .fiscal-result {
   --result-accent: #245440;
   --result-tint: #e9f1e4;

@@ -3,6 +3,7 @@ import { FaShieldAlt, FaCoins, FaArrowRight, FaFileAlt, FaDownload, FaSearch, Fa
 import { LuArchive, LuCalendarDays, LuFileJson, LuFileSpreadsheet, LuFolderOpen, LuListChecks, LuPackageOpen, LuPlug, LuSettings2, LuSlidersHorizontal } from 'react-icons/lu';
 import { FiscalBalcao, FiscalRegras } from './FiscalBalcao';
 import { FiscalAcompanhamento } from './FiscalAcompanhamento';
+import { FiscalCaixaMisto } from './FiscalCaixaMisto';
 import { FiscalReservas } from './FiscalReservas';
 import { FiscalPortalLayout, type FiscalSection } from './FiscalPortalLayout';
 import type { FiscalProfile } from './fiscalProfiles';
@@ -131,6 +132,7 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
       {configSections.map(({ id, label, icon }) => <a key={id} href={`#${id}`}><FiscalIcon icon={icon} /> <span>{label}</span></a>)}
     </nav>}
     {section === 'balcao' && <FiscalBalcao key={draft?.id || 'new'} perfilInicial={saleProfile} draft={draft} draftEnabled={expanded} podeEmitirOficial={role !== 'contador'} request={request} regras={() => setSection('configuracao')} acompanhar={(filtro = '') => { setBuscaEmissao(filtro); setSection('acompanhamento'); setReload(value => value + 1); }} saldo={saldo} />}
+    {section === 'caixa' && <FiscalCaixaMisto request={request} acompanhar={filtro => { setBuscaEmissao(filtro); setSection('acompanhamento'); }} />}
     {section === 'acompanhamento' && <FiscalAcompanhamento request={request} buscaInicial={buscaEmissao} />}
     {section === 'reservas' && <FiscalReservas request={request} podeRevisar={role !== 'contador'} refresh={reload} />}
     {section === 'rascunhos' && expanded && <FiscalRascunhos request={request} onNew={() => openSale()} onOpen={selected => { setDraft(selected); setSection('balcao'); }} />}

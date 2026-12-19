@@ -5,10 +5,12 @@ import { consultarNotasDev, seriesProducaoNotasDev } from './notasDev';
 import { Ambiente, configInicial, FiscalDoc, FiscalError, Modelo, montarDocumento, Preferencias, resource, safeId, str } from './fiscalDocument';
 import { conferirVersaoRascunho, fiscalDraftRef, lerReferenciaRascunho, type DraftLink } from './fiscalDrafts';
 import { verificarPagamentoReserva } from './fiscalReservaPagamento';
+import { formaCaixaValida, prepararDocumentosCaixaTeste } from './fiscalCaixa';
 
 const FILA = '_fiscal_operacoes';
 const CONFIG = '_fiscal_config';
 const RASCUNHOS = '_fiscal_previa';
+const VENDAS_CAIXA = '_fiscal_caixa';
 const LEASE = 90_000;
 const INTERVAL = 30_000;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -133,7 +135,7 @@ export async function confirmarPrevia(token: string, uid: string, podeEmitirOfic
   const db = dbFiscal(), prev = db.collection(RASCUNHOS).doc(token);
   return db.runTransaction(async tx => {
     const draft = (await tx.get(prev)).data();
-    if (!draft || draft.uid !== uid || time(draft.expiraEm) <= Date.now()) throw new FiscalError('A revisão expirou. Refazer a prévia.', 409);
+    if (!draft || draft.tipo === 'caixa_teste' || draft.uid !== uid || time(draft.expiraEm) <= Date.now()) throw new FiscalError('A revisão expirou. Refazer a prévia.', 409);
     if (draft.operacaoId) return draft.operacaoId as string;
     const doc = draft.doc as FiscalDoc;
     if (doc.ambiente === 'producao' && !podeEmitirOficial) throw new FiscalError('Um administrador precisa confirmar a nota oficial.', 403);
@@ -157,6 +159,64 @@ export async function confirmarPrevia(token: string, uid: string, podeEmitirOfic
     if (rascunhoRef && doc.ambiente === 'producao') tx.delete(rascunhoRef);
     return ref.id;
   });
+}
+
+export async function criarPreviaCaixaTeste(raw: Record<string, unknown>, uid: string) {
+  const { vendaId, forma } = raw;
+  if (!safeId(vendaId) || !/^[a-f0-9-]{36}$/.test(vendaId) || !formaCaixaValida(forma) || raw.ambiente === 'producao') {
+    throw new FiscalError('Informe uma venda e uma forma de pagamento de homologação.');
+  }
+  const db = dbFiscal();
+  const [config, catalogo] = await Promise.all([configFiscal(), db.collection(CONFIG).doc('catalogo').get()]);
+  const itens = catalogo.get('itens');
+  const autorizacao = `TESTE-${vendaId.replace(/-/g, '').slice(0, 22).toUpperCase()}`;
+  const { documentos, centavos } = prepararDocumentosCaixaTeste(raw.itens, Array.isArray(itens) ? itens : [],
+    { forma, autorizacao, cnpj: '11222333000181' }, config);
+  const token = randomUUID();
+  await db.collection(RASCUNHOS).doc(token).create({ tipo: 'caixa_teste', uid, vendaId, forma, autorizacao, documentos, centavos,
+    expiraEm: new Date(Date.now() + 20 * 60_000), versao: frozenConfig(config) });
+  return { token, centavos, documentos: documentos.map(({ modelo, centavos }) => ({ modelo, centavos })) };
+}
+
+export async function confirmarCaixaTeste(token: string, uid: string, resultado: 'aprovado' | 'recusado') {
+  const db = dbFiscal();
+  const previaRef = db.collection(RASCUNHOS).doc(token);
+  return db.runTransaction(async tx => {
+    const previa = (await tx.get(previaRef)).data();
+    if (!previa || previa.tipo !== 'caixa_teste' || previa.uid !== uid) throw new FiscalError('Abra uma revisão de caixa válida.', 409);
+    const vendaRef = db.collection(VENDAS_CAIXA).doc(previa.vendaId);
+    const venda = (await tx.get(vendaRef)).data();
+    if (venda) {
+      if (venda.uid !== uid) throw new FiscalError('Venda de teste não encontrada.', 404);
+      return { aprovado: true, vendaId: vendaRef.id, operacoes: venda.operacoes as string[] };
+    }
+    if (time(previa.expiraEm) <= Date.now()) throw new FiscalError('A revisão expirou. Refazer a prévia.', 409);
+    if (resultado === 'recusado') return { aprovado: false, vendaId: vendaRef.id, operacoes: [] };
+    if (previa.versao !== frozenConfig(lerConfig((await tx.get(configRef(db))).data()))) {
+      throw new FiscalError('A configuração fiscal mudou. Revise a venda novamente.', 409);
+    }
+    const now = Date.now();
+    const docs = previa.documentos as FiscalDoc[];
+    const referenciaVenda = `CAIXA-TESTE-${vendaRef.id.toUpperCase()}`;
+    const operacoes = docs.map(doc => {
+      const ref = db.collection(FILA).doc(operacaoPorVenda(`${referenciaVenda}-${doc.modelo}`));
+      tx.create(ref, { doc, modelo: doc.modelo, ambiente: doc.ambiente, centavos: doc.centavos, estado: 'pronto',
+        criadoEm: now, atualizadoEm: now, proxima: now, tentativas: 0, criadoPor: uid,
+        referenciaVenda: `${referenciaVenda}-${doc.modelo.toUpperCase()}`, submissao: ref.id, versao: previa.versao });
+      return ref.id;
+    });
+    tx.create(vendaRef, { uid, forma: previa.forma, centavos: previa.centavos, autorizacao: previa.autorizacao, criadoEm: now, referenciaVenda, operacoes });
+    return { aprovado: true, vendaId: vendaRef.id, operacoes };
+  });
+}
+
+export async function consultarCaixaTeste(vendaId: string, uid: string) {
+  const db = dbFiscal();
+  const venda = (await db.collection(VENDAS_CAIXA).doc(vendaId).get()).data();
+  if (!venda || venda.uid !== uid) throw new FiscalError('Venda de teste não encontrada.', 404);
+  const notas = await db.getAll(...(venda.operacoes as string[]).map(id => db.collection(FILA).doc(id)));
+  return { referenciaVenda: venda.referenciaVenda as string, autorizacao: venda.autorizacao as string, centavos: venda.centavos as number,
+    documentos: notas.map(operacaoPublica) };
 }
 
 const detalheFiscal = (v: unknown) => str(v, 480)

@@ -15,7 +15,7 @@ type Perfil = FiscalProfile;
 type PerfilProduto = Exclude<Perfil, 'trilha'>;
 const modelos: Record<ModeloFiscal, string> = { nfse: 'NFS-e · serviço', nfce: 'NFC-e · consumidor (65)', nfe: 'NF-e · nota completa (55)' };
 const dinheiro = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-const centavos = (v: string) => {
+export const centavos = (v: string) => {
   const dec = v.trim().includes(',') ? v.trim().replace(/\./g, '').replace(',', '.') : v.trim();
   return /^\d+(?:\.\d{1,2})?$/.test(dec) ? Math.round(Number(dec) * 100) : 0;
 };

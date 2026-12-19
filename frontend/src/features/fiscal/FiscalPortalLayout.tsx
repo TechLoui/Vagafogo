@@ -15,6 +15,7 @@ import type { FiscalRole } from './fiscalApi';
 const pages = [
   { id: 'resumo', label: 'Visão geral', icon: overviewArt, photo: hero, description: 'Emita notas de balcão e acompanhe a situação fiscal da Vagafogo.' },
   { id: 'balcao', label: 'Emissão manual', icon: issueArt, photo: food, description: 'Prepare a nota em três etapas, dos itens à revisão.' },
+  { id: 'caixa', label: 'Caixa misto', icon: issueArt, photo: food, description: 'Teste entradas e produtos no mesmo carrinho com um pagamento simulado.' },
   { id: 'rascunhos', label: 'Rascunhos', icon: draftArt, photo: windowPhoto, description: 'Retome uma venda salva ou deixe o preparo para outro membro da equipe.' },
   { id: 'acompanhamento', label: 'Acompanhamento', icon: trackingArt, photo: forest, description: 'Confira as autorizações, consulte rejeições e baixe PDF e XML.' },
   { id: 'reservas', label: 'Notas das reservas', icon: historyArt, photo: forest, description: 'Pagamento, emissão e documentos de cada reserva.' },
@@ -27,7 +28,7 @@ const pages = [
 export type FiscalSection = (typeof pages)[number]['id'];
 
 const menuGroups: { label: string; sections: FiscalSection[] }[] = [
-  { label: 'Operação', sections: ['resumo', 'balcao', 'rascunhos'] },
+  { label: 'Operação', sections: ['resumo', 'balcao', 'caixa', 'rascunhos'] },
   { label: 'Consultas', sections: ['acompanhamento', 'reservas', 'historico'] },
   { label: 'Gestão e ajuda', sections: ['configuracao', 'acessos', 'ajuda'] },
 ];

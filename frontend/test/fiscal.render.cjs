@@ -30,6 +30,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   global.document = { createElement: () => ({ click() { exportedFilename = this.download; } }) };
   URL.createObjectURL = blob => { exportedBlob = blob; return 'blob:fiscal-fixture'; };
   const calls = []; global.IS_REACT_ACT_ENVIRONMENT = true;
+  let vendaCaixa;
   global.fetch = async (url, options) => {
     calls.push(String(url)); assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer fixture-token');
     const requestUrl = new URL(url);
@@ -53,6 +54,24 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
       assert.equal(requestUrl.pathname, `/crm/fiscal/notas/1138/${route}`);
       if (falhaDownload) return Response.json({ error: 'Documento indisponível no emissor.' }, { status: 502 });
       return new Response(`${route}-fixture`);
+    }
+    if (requestUrl.pathname.includes('/caixa-teste/')) {
+      if (route === 'previa') {
+        const body = JSON.parse(options.body);
+        assert.equal(body.forma, 'cartao_credito');
+        assert.deepEqual(body.itens, [{ codigo: '4', quantidade: 1, centavos: 5000 }, { codigo: '1', quantidade: 1, centavos: 15000 }]);
+        vendaCaixa = body.vendaId;
+        return Response.json({ token: 'previa-caixa', centavos: 20000, documentos: [{ modelo: 'nfse', centavos: 5000 }, { modelo: 'nfce', centavos: 15000 }] });
+      }
+      if (route === 'confirmar') {
+        const { token, resultado } = JSON.parse(options.body);
+        assert.equal(token, 'previa-caixa');
+        return Response.json({ aprovado: resultado === 'aprovado', vendaId: vendaCaixa });
+      }
+      assert.equal(route, vendaCaixa);
+      return Response.json({ referenciaVenda: 'CAIXA-TESTE-123', autorizacao: 'TESTE-123', centavos: 20000,
+        documentos: [{ id: 'caixa-servico', notaId: '1138', modelo: 'nfse', centavos: 5000, estado: 'autorizada' },
+          { id: 'caixa-produto', modelo: 'nfce', centavos: 15000, estado: 'rejeitada', motivo: 'Erro simulado de mercadoria.' }] });
     }
     if (route === 'previa') {
       if (falhaPrevia) return Response.json({ error: 'Confira a classificação dos itens.' }, { status: 422 });
@@ -249,5 +268,26 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     await act(async () => view.root.findByProps({ placeholder: 'Cole o código da reserva' }).props.onChange({ target: { value: 'reserva-autorizada' } }));
     await act(async () => view.root.findAllByType('form')[0].props.onSubmit({ preventDefault() {} }));
     assert.doesNotMatch(text(), /Equipe de teste/);
+    await act(async () => button('Caixa misto').props.onClick());
+    for (const [term, descricao] of [['trilha', 'Trilha'], ['brunch adulto', 'Brunch Adulto']]) {
+      await typeCatalog(term);
+      await act(async () => catalogOptions().find(option => option.findAllByType('span').some(span => directText(span, descricao))).props.onClick());
+      await act(async () => button('Adicionar item').props.onClick());
+    }
+    const precosCaixa = view.root.findAllByType('input').filter(i => i.props.inputMode === 'decimal');
+    await act(async () => precosCaixa[0].props.onChange({ target: { value: '50,00' } }));
+    await act(async () => precosCaixa[1].props.onChange({ target: { value: '150,00' } }));
+    await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+    assert.match(text(), /Pagamento único/);
+    assert.match(text(), /R\$\s*200,00/);
+    await act(async () => button('Simular recusa').props.onClick());
+    assert.match(text(), /Pagamento de teste recusado/);
+    assert.doesNotMatch(text(), /Pagamento de teste aprovado/);
+    await act(async () => button('Simular aprovação e emitir').props.onClick());
+    assert.match(text(), /Pagamento de teste aprovado/);
+    assert.match(text(), /Autorizada/);
+    assert.match(text(), /Erro simulado de mercadoria/);
+    await act(async () => button('PDF').props.onClick());
+    assert.equal(exportedFilename, 'nfse-1138.pdf');
   } finally { if (view) await act(async () => view.unmount()); global.fetch = previous; global.IS_REACT_ACT_ENVIRONMENT = previousAct; global.document = previousDocument; URL.createObjectURL = previousBlobUrl; }
 });

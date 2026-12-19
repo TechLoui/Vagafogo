@@ -6,7 +6,7 @@ const { configInicial, documentoValido, montarDocumento, lerPreferencias } = req
 const { lerCatalogoCPlug } = require('../dist/services/fiscalCatalogo');
 const { FieldValue } = require('firebase-admin/firestore');
 const firebaseAdmin = require('../dist/services/firebaseAdmin');
-const { criarPrevia, confirmarPrevia, processarOperacaoFiscal } = require('../dist/services/fiscalWorkflow');
+const { criarPrevia, confirmarPrevia, processarOperacaoFiscal, criarPreviaCaixaTeste, confirmarCaixaTeste, consultarCaixaTeste } = require('../dist/services/fiscalWorkflow');
 const { normalizarRascunho, conferirVersaoRascunho } = require('../dist/services/fiscalDrafts');
 
 test('rotas fiscais negam acesso sem autenticação, inclusive documentos', async () => {
@@ -17,6 +17,7 @@ test('rotas fiscais negam acesso sem autenticação, inclusive documentos', asyn
     for (const [method, path] of [
       ...['status', 'acesso', 'acessos', 'rascunhos', 'notas', 'saldo', 'prontidao', 'notas/zip?ids=12', 'notas/1/xml', 'emissao/catalogo', 'emissao/documentos/nfce/1/pdf'].map(path => ['GET', path]),
       ['POST','emissao/previa'], ['POST','emissao/confirmar'], ['PUT','emissao/configuracao'], ['PUT','emissao/catalogo'], ['POST','emissao/pedidos/manual-123/verificar'],
+      ['GET', 'emissao/caixa-teste/exemplo'], ['POST', 'emissao/caixa-teste/previa'], ['POST', 'emissao/caixa-teste/confirmar'],
     ]) {
       const response = await fetch(`http://127.0.0.1:${server.address().port}/crm/fiscal/${path}`, { method });
       assert.equal(response.status, 401, path);
@@ -280,5 +281,83 @@ test('duas confirmações da mesma venda geram um envio, e retorno incerto reusa
   } finally {
     global.fetch = before.fetch; firebaseAdmin.obterFirestoreAdmin = before.db;
     env('NOTAS_DEV_API_KEY', before.key); env('NOTAS_DEV_EMPRESA_ID', before.empresa);
+  }
+});
+
+test('caixa misto aguarda o pagamento simulado e preserva dois documentos independentes', async () => {
+  const data = new Map([['_fiscal_config/regras', cfg], ['_fiscal_config/catalogo', { itens: [{ ...item, perfil: 'balcao' }] }]]);
+  const snapshot = ref => ({ id: ref.id, data: () => data.get(ref.key), get: field => data.get(ref.key)?.[field] });
+  const create = (ref, values) => { assert.equal(data.has(ref.key), false); data.set(ref.key, values); };
+  let lock = Promise.resolve();
+  const fake = {
+    collection: prefix => ({ doc: id => {
+      const ref = { id, key: `${prefix}/${id}` };
+      return { ...ref, get: async () => snapshot(ref), create: async values => create(ref, values) };
+    } }),
+    getAll: async (...refs) => refs.map(snapshot),
+    runTransaction: work => {
+      const next = lock.then(() => work({ get: async ref => snapshot(ref), create,
+        update(ref, patch) {
+          const updated = { ...data.get(ref.key) };
+          for (const [key, value] of Object.entries(patch)) {
+            if (value instanceof FieldValue && value.isEqual(FieldValue.delete())) delete updated[key];
+            else updated[key] = value;
+          }
+          data.set(ref.key, updated);
+        } }));
+      lock = next.catch(() => undefined);
+      return next;
+    },
+  };
+  const originalDb = firebaseAdmin.obterFirestoreAdmin, originalFetch = global.fetch;
+  const { NOTAS_DEV_API_KEY: apiKey, NOTAS_DEV_EMPRESA_ID: empresa } = process.env;
+  const transmissions = [];
+  const raw = { vendaId: 'f81d4fae-7dec-4810-a765-00a0c91e6bf6', forma: 'cartao_credito',
+    itens: [{ codigo: 'ENTRADA-PDV', quantidade: 1, centavos: 5000 }, { codigo: item.codigo, quantidade: 2, centavos: 7500 }] };
+  try {
+    firebaseAdmin.obterFirestoreAdmin = () => fake;
+    process.env.NOTAS_DEV_API_KEY = 'fixture'; process.env.NOTAS_DEV_EMPRESA_ID = 'empresa-fixture';
+    global.fetch = async (url, options) => {
+      const resource = new URL(url).pathname;
+      if (resource.endsWith('/certificado')) return Response.json({ certificado: { definido: true, status: 'ok' } });
+      if (resource.endsWith('/emitente')) return Response.json({ emitente: { ie: '123', uf: 'GO', crt: '1', csc_homologacao_definido: true, tipos_disponiveis: ['nfce'] } });
+      if (resource.endsWith('/validar')) return Response.json({ ok: true });
+      const body = JSON.parse(options.body);
+      assert.equal(body.ambiente, 'homologacao');
+      transmissions.push(options.headers['Idempotency-Key']);
+      if (resource.endsWith('/notas')) {
+        assert.equal(body.valor, '50.00');
+        return Response.json({ nota: { nota_id: 812, status: 'emitida' } });
+      }
+      assert.equal(resource, '/v1/nfce');
+      assert.equal(body.pagamentos[0].valor, '150.00');
+      assert.equal(body.pagamentos[0].cartao.integracao, 1);
+      assert.match(body.pagamentos[0].cartao.autorizacao, /^TESTE-/);
+      return Response.json({ documento: { id: 'teste-813', status: 'rejeitada', motivo: 'Retorno simulado' } });
+    };
+    await assert.rejects(criarPreviaCaixaTeste({ ...raw, ambiente: 'producao' }, 'admin'), /homologação/);
+    await assert.rejects(criarPreviaCaixaTeste({ ...raw, itens: raw.itens.map(i => ({ ...i, codigo: item.codigo })) }, 'admin'), /entrada e uma mercadoria/);
+    const previa = await criarPreviaCaixaTeste(raw, 'admin');
+    assert.equal(previa.centavos, 20000);
+    assert.deepEqual(previa.documentos, [{ modelo: 'nfse', centavos: 5000 }, { modelo: 'nfce', centavos: 15000 }]);
+    const outroToken = await criarPreviaCaixaTeste(raw, 'admin');
+    await assert.rejects(confirmarPrevia(previa.token, 'admin'), /revisão expirou/);
+    await assert.rejects(confirmarCaixaTeste(previa.token, 'outro-usuario', 'aprovado'), /revisão de caixa válida/);
+    assert.deepEqual(await confirmarCaixaTeste(previa.token, 'admin', 'recusado'), { aprovado: false, vendaId: raw.vendaId, operacoes: [] });
+    assert.equal([...data.keys()].some(key => key.startsWith('_fiscal_operacoes/')), false);
+    const aprovacoes = await Promise.all([previa.token, outroToken.token].map(token => confirmarCaixaTeste(token, 'admin', 'aprovado')));
+    assert.deepEqual(aprovacoes[0], aprovacoes[1]);
+    const ids = aprovacoes[0].operacoes;
+    assert.equal(new Set(ids).size, 2);
+    await Promise.all([...ids, ...ids].map(processarOperacaoFiscal));
+    assert.equal(transmissions.length, 2);
+    const consulta = await consultarCaixaTeste(raw.vendaId, 'admin');
+    assert.deepEqual(consulta.documentos.map(i => i.estado), ['autorizada', 'rejeitada']);
+    assert.equal(consulta.centavos, 20000);
+  } finally {
+    firebaseAdmin.obterFirestoreAdmin = originalDb;
+    global.fetch = originalFetch;
+    if (apiKey === undefined) delete process.env.NOTAS_DEV_API_KEY; else process.env.NOTAS_DEV_API_KEY = apiKey;
+    if (empresa === undefined) delete process.env.NOTAS_DEV_EMPRESA_ID; else process.env.NOTAS_DEV_EMPRESA_ID = empresa;
   }
 });
