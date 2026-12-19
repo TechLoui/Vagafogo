@@ -2,9 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { competenciaNfseReserva, prepararReserva } = require('../dist/services/fiscalReservas');
 const { perfisFiscaisReserva, ratearComposicao } = require('../dist/services/fiscalReservaComposicao');
+const { chaveAgendaFiscal, horarioFiscalReserva, instanteFiscalReserva } = require('../dist/services/fiscalReservaAgenda');
 const { obterVinculoReserva, verificarPagamentoReserva } = require('../dist/services/fiscalReservaPagamento');
 const fiscalWorkflow = require('../dist/services/fiscalWorkflow');
-const { operacoesDaReserva } = fiscalWorkflow;
+const { operacoesDaReserva, podeCorrigirPresencaReserva } = fiscalWorkflow;
 const firebaseAdmin = require('../dist/services/firebaseAdmin');
 const { FieldValue } = require('firebase-admin/firestore');
 const { configInicial } = require('../dist/services/fiscalDocument');
@@ -82,6 +83,16 @@ test('repetições da cobrança e troca de modelo de produto mantêm uma referê
   assert.equal(primeira[0].dados.referenciaVenda, 'RESERVA-RESERVA-EXEMPLO-TRILHA');
 });
 
+test('só corrige a NFC-e rejeitada por presença, preservando notas autorizadas e envios incertos', () => {
+  const nota = { ambiente: 'producao', modelo: 'nfce', estado: 'rejeitada', motivo: 'Retorno: 717 emitida em operação não permitida',
+    reservaId: 'reserva-exemplo', pagamentoId: 'pay_a', centavos: 17368 };
+  const pode = notaAtual => podeCorrigirPresencaReserva(notaAtual, 'reserva-exemplo', 'pay_a', 17368);
+  assert.equal(pode(nota), true);
+  for (const alteracao of [{ estado: 'autorizada' }, { estado: 'incerto' }, { modelo: 'nfse' }, { pagamentoId: 'pay_b' }, { centavos: 23000 }, { motivo: 'Rejeição 123' }]) {
+    assert.equal(pode({ ...nota, ...alteracao }), false);
+  }
+});
+
 test('competência da NFS-e respeita a virada de mês no horário de Brasília', () => {
   const agora = new Date('2027-01-01T01:30:00.000Z');
   assert.equal(competenciaNfseReserva('2026-12', agora), '2026-12');
@@ -89,14 +100,22 @@ test('competência da NFS-e respeita a virada de mês no horário de Brasília',
   assert.throws(() => competenciaNfseReserva('2026-13', agora), /ano e mês/);
 });
 
-test('reserva futura já programada dispara imediatamente após confirmar o pagamento e mantém emissão única', async t => {
+test('agenda fiscal interpreta hora de Goiás, horários por pacote e início da janela da trilha', () => {
+  const reserva = { data: '2026-12-22', horario: 'Sem horário específico', horariosPorPacote: { brunch: '11h30' } };
+  assert.equal(instanteFiscalReserva(reserva, horarioFiscalReserva(reserva)), Date.parse('2026-12-22T14:30:00Z'));
+  assert.equal(horarioFiscalReserva({ data: reserva.data }, '09:00'), '09:00');
+  assert.equal(horarioFiscalReserva({ horario: '99:00' }), undefined);
+  assert.equal(instanteFiscalReserva({ data: '2026-02-30' }, '09:00'), undefined);
+});
+
+test('reserva paga emite no horário, preserva a nota autorizada e repara só o brunch legado rejeitado', async t => {
   const agora = new Date('2026-12-19T18:00:00.000Z');
   t.mock.timers.enable({ apis: ['Date'], now: agora });
   const id = 'reserva-exemplo';
   const key = `_fiscal_reservas/${id}`;
   const dados = new Map([
     [key, { pagamentoId: 'pay_exemplo', pagoEm: Date.now(), estado: 'programada', proxima: Date.parse('2026-12-22T03:00:00Z') }],
-    [`reservas/${id}`, { nome: 'Pessoa Teste', cpf: '52998224725', asaasPaymentId: 'pay_exemplo', status: 'pago', valor: 40, data: '2026-12-22', atividade: 'Trilha Ecológica' }],
+    [`reservas/${id}`, { nome: 'Pessoa Teste', cpf: '52998224725', asaasPaymentId: 'pay_exemplo', status: 'pago', valor: 40, data: '2026-12-22', horario: '11:00', atividade: 'Trilha Ecológica' }],
     ['_fiscal_config/regras', { ...configInicial, trilha: { ...configInicial.trilha, aprovada: true } }],
   ]);
   const snapshot = ref => ({ id: ref.id, exists: dados.has(ref.key), data: () => dados.get(ref.key), get: field => dados.get(ref.key)?.[field] });
@@ -111,6 +130,7 @@ test('reserva futura já programada dispara imediatamente após confirmar o paga
       const atual = transacao.then(() => operation({
         get: async ref => snapshot(ref), getAll: async (...refs) => refs.map(snapshot),
         create(ref, values) { assert.equal(dados.has(ref.key), false); dados.set(ref.key, values); },
+        set(ref, values) { dados.set(ref.key, values); },
         update(ref, values) {
           const atualizados = { ...dados.get(ref.key) };
           for (const [field, value] of Object.entries(values)) {
@@ -140,6 +160,14 @@ test('reserva futura já programada dispara imediatamente após confirmar o paga
     assert.ok(url.endsWith('/saldo'));
     return Response.json({ notas_disponiveis: 6 });
   });
+  await Promise.all([prepararReserva(id, chaveAgendaFiscal(dados.get(`reservas/${id}`))), prepararReserva(id)]);
+  assert.equal(dados.get(key).estado, 'programada');
+  assert.deepEqual(dados.get(key).parcelas, { trilha: 4000, brunch: 0 });
+  assert.equal(dados.get(key).agendadaPara, Date.parse('2026-12-22T14:00:00Z'));
+  t.mock.timers.setTime(Date.parse('2026-12-22T13:59:59Z'));
+  await prepararReserva(id);
+  assert.equal(disparos.length, 0);
+  t.mock.timers.setTime(Date.parse('2026-12-22T14:00:00Z'));
   await Promise.all([prepararReserva(id), prepararReserva(id)]);
   const trabalho = dados.get(key);
   assert.equal(trabalho.estado, 'enviada');
@@ -149,6 +177,7 @@ test('reserva futura já programada dispara imediatamente após confirmar o paga
   assert.equal(nota.ambiente, 'producao');
   assert.equal(nota.doc.payload.competencia_fiscal, '2026-12');
   assert.equal(nota.proxima, Date.now());
+  assert.equal(nota.visitaEm, Date.now());
 
   dados.delete(`_fiscal_operacoes/${disparos[0]}`);
   disparos.length = 0;
@@ -163,4 +192,27 @@ test('reserva futura já programada dispara imediatamente após confirmar o paga
   assert.equal(reprocessada.estado, 'enviada', reprocessada.motivo);
   assert.deepEqual(reprocessada.parcelas, { trilha: 5632, brunch: 17368 });
   assert.equal(disparos.length, 2);
+
+  const [trilhaId, brunchId] = disparos;
+  const trilhaRef = `_fiscal_operacoes/${trilhaId}`, brunchRef = `_fiscal_operacoes/${brunchId}`;
+  dados.set(trilhaRef, { ...dados.get(trilhaRef), estado: 'autorizada', notaId: 'nota-trilha' });
+  dados.set(brunchRef, { ...dados.get(brunchRef), estado: 'rejeitada', notaId: 'nota-antiga', motivo: 'Retorno: 717' });
+  const submissao = dados.get(brunchRef).submissao;
+  delete dados.get(key).processadaNaAgendaEm;
+  delete dados.get(key).agendaChave;
+  disparos.length = 0;
+  const agenda = chaveAgendaFiscal(dados.get(`reservas/${id}`));
+  await Promise.all([prepararReserva(id, agenda), prepararReserva(id, agenda)]);
+  assert.deepEqual(disparos, [brunchId]);
+  assert.equal(dados.get(trilhaRef).notaId, 'nota-trilha');
+  assert.equal(dados.get(brunchRef).notaId, undefined);
+  assert.notEqual(dados.get(brunchRef).submissao, submissao);
+  assert.equal(dados.get(brunchRef).doc.payload.presenca, 1);
+  assert.equal(dados.get(brunchRef).rejeicoes[0].notaId, 'nota-antiga');
+
+  dados.set(key, { pagamentoId: 'pay_exemplo', estado: 'programada', proxima: Date.now() });
+  dados.get(`reservas/${id}`).status = 'cancelada';
+  await prepararReserva(id);
+  assert.equal(dados.get(key).estado, 'pendencia');
+  assert.deepEqual(disparos, [brunchId]);
 });

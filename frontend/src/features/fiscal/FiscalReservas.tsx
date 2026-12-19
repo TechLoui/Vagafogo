@@ -6,9 +6,9 @@ import { baixarDocumentoFiscal, verificarOperacaoFiscal, type FormatoFiscal, typ
 
 type ReservaFiscal = { id: string; pagoEm: number; estado: string; motivo?: string; nome: string; atividade: string;
   data: string; horario: string; centavos: number; forma: string; cancelada: boolean; documentos: OperacaoFiscal[];
-  pendencia?: 'composicao' | 'competencia' | 'vinculo' | 'endereco'; parcelas?: { brunch: number; trilha: number } };
+  pendencia?: 'composicao' | 'competencia' | 'vinculo' | 'endereco'; parcelas?: { brunch: number; trilha: number }; agendadaPara?: number };
 const situacoes: Record<string, string> = {
-  aguardando: 'Em conferência', programada: 'Em conferência', pendencia: 'Revisão necessária', pronta: 'Na fila', pronto: 'Na fila',
+  aguardando: 'Em conferência', programada: 'Agendada', pendencia: 'Revisão necessária', pronta: 'Na fila', pronto: 'Na fila',
   enviando: 'Enviando', pendente: 'Aguardando autorização', autorizada: 'Autorizada', falhou: 'Falha no envio', rejeitada: 'Rejeitada',
   denegada: 'Denegada', incerto: 'Envio a confirmar', cancelada: 'Cancelada', falha_emissor: 'Falha no emissor',
 };
@@ -106,7 +106,7 @@ export function FiscalReservas({ request, podeRevisar, refresh }: { request: Fis
   }
   return <section className="fiscal-box fiscal-reservas" aria-labelledby="fiscal-reservas-title">
     <FiscalHeading icon={LuCalendarCheck} id="fiscal-reservas-title" title="Notas das reservas"
-      detail="A emissão começa quando o Asaas confirma o pagamento. Confira os documentos do Notas Dev e as pendências de cada reserva."
+      detail="As reservas pagas e ativas geram notas no horário da visita. Acompanhe os documentos e eventuais pendências."
       actions={<button type="button" disabled={consultando} onClick={recarregar}><LuRefreshCw aria-hidden="true" /> Atualizar</button>} />
     <form className="fiscal-filters fiscal-reserva-filtros" onSubmit={buscar}>
       <label><span><LuSearch aria-hidden="true" /> Código interno da reserva</span><input type="search" value={busca} maxLength={60} onChange={e => setBusca(e.target.value)} placeholder="Cole o código da reserva" /></label>
@@ -124,6 +124,8 @@ export function FiscalReservas({ request, podeRevisar, refresh }: { request: Fis
             <small><LuCreditCard aria-hidden="true" /> {formas[reserva.forma] || 'Asaas'} · {dataHora.format(reserva.pagoEm)}</small></div>
         </header>
         {reserva.cancelada && <p className="fiscal-notice">A reserva mudou de situação. Confira os documentos já enviados.</p>}
+        {!reserva.cancelada && reserva.estado === 'programada' && reserva.agendadaPara &&
+          <p className="fiscal-notice">Emissão agendada para {dataHora.format(reserva.agendadaPara)}.</p>}
         {!reserva.documentos.length && !!reserva.parcelas?.brunch && !!reserva.parcelas.trilha &&
           <dl className="fiscal-reserva-parcelas" aria-label="Valores calculados para o combo">
             <div><dt>Brunch</dt><dd>{money.format(reserva.parcelas.brunch / 100)}</dd></div>

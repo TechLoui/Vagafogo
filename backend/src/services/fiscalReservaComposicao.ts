@@ -25,7 +25,7 @@ function gruposDaReserva(reserva: Dados, pacoteIds: string[]): Grupo[] {
   return [{ tipo: 'combo', refId: reserva.comboId, pacoteIds, participantesPorTipo: reserva.participantesPorTipo, participantes: reserva.participantes }];
 }
 
-function idsDaReserva(reserva: Dados) {
+export function idsDaReserva(reserva: Dados) {
   const grupos = Array.isArray(reserva.gruposParticipacao) ? reserva.gruposParticipacao : [];
   return [...new Set([...idsValidos(reserva.pacoteIds), ...grupos.flatMap((grupo: Dados) => idsValidos(grupo?.pacoteIds))])];
 }

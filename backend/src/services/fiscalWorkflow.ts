@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { obterFirestoreAdmin } from './firebaseAdmin';
 import { consultarNotasDev, seriesProducaoNotasDev } from './notasDev';
+import { chaveAgendaFiscal } from './fiscalReservaAgenda';
 import { Ambiente, configInicial, FiscalDoc, FiscalError, Modelo, montarDocumento, Preferencias, resource, safeId, str } from './fiscalDocument';
 import { conferirVersaoRascunho, fiscalDraftRef, lerReferenciaRascunho, type DraftLink } from './fiscalDrafts';
 import { verificarPagamentoReserva } from './fiscalReservaPagamento';
@@ -77,7 +78,7 @@ type Operacao = {
   modelo?: Modelo; centavos: number; doc?: FiscalDoc; notaId?: string;
   criadoEm: number; atualizadoEm: number; enviadoEm?: number; tentativas: number; motivo?: string; lease?: string; criadoPor?: string;
   submissao: string; versao: string; rejeicoes?: { notaId: string; motivo: string; atualizadoEm: number }[];
-  reservaId?: string; pagamentoId?: string; reservaCentavos?: number;
+  reservaId?: string; pagamentoId?: string; reservaCentavos?: number; agendaChave?: string; visitaEm?: number;
 };
 export function operacaoPublica(snap: FirebaseFirestore.DocumentSnapshot) {
   const d = snap.data() as Operacao | undefined;
@@ -97,6 +98,12 @@ export function operacoesDaReserva(db: FirebaseFirestore.Firestore, id: string, 
       criadoPor: 'automacao-reservas', submissao: ref.id, versao: frozenConfig(config) };
     return { ref, dados };
   });
+}
+
+export function podeCorrigirPresencaReserva(nota: FirebaseFirestore.DocumentData | undefined, reservaId: string, pagamentoId: string, centavos: number) {
+  return nota?.reservaId === reservaId && nota.pagamentoId === pagamentoId && nota.modelo === 'nfce' && nota.centavos === centavos
+    && nota.ambiente === 'producao' && ['rejeitada', 'falhou'].includes(nota.estado) && !nota.lease
+    && /\b717\b/.test(nota.motivo ?? '');
 }
 
 export async function criarPrevia(raw: Record<string, unknown>, uid: string) {
@@ -288,6 +295,9 @@ export async function processarOperacaoFiscal(id: string) {
     if (!mayHaveSent) {
       if (job.reservaId && job.pagamentoId) {
         const reserva = await db.collection('reservas').doc(job.reservaId).get();
+        if (job.agendaChave && (chaveAgendaFiscal(reserva.data() || {}) !== job.agendaChave || !(Number(job.visitaEm) <= Date.now()))) {
+          throw new FiscalError('A data ou o horário da reserva mudou antes do envio. Confira a agenda.', 409);
+        }
         const pago = await verificarPagamentoReserva(job.reservaId, reserva.data() || {}, job.pagamentoId);
         if (job.reservaCentavos !== pago.centavos) throw new FiscalError('O total da reserva mudou depois do preparo desta nota.', 409);
       }
