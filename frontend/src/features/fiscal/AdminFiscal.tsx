@@ -40,6 +40,7 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
   const [saleProfile, setSaleProfile] = useState<FiscalProfile>('balcao');
   const [draft, setDraft] = useState<Draft>();
   const [search, setSearch] = useState('');
+  const [buscaEmissao, setBuscaEmissao] = useState('');
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [notas, setNotas] = useState<Nota[]>([]);
   const [status, setStatus] = useState('');
@@ -112,7 +113,10 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
   }
   function navigate(sectionId: FiscalSection) {
     if (section !== 'balcao' && sectionId === 'balcao') openSale();
-    else setSection(sectionId);
+    else {
+      if (sectionId === 'acompanhamento' && section !== sectionId) setBuscaEmissao('');
+      setSection(sectionId);
+    }
   }
   function exportar() {
     const cell = (value: unknown) => `"${String(value ?? '').replace(/^[=+@\-\t\r]/, "'$&").replace(/"/g, '""')}"`;
@@ -125,8 +129,8 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
     {section === 'configuracao' && <nav className="fiscal-jump-grid" aria-label="Partes da configuração fiscal">
       {configSections.map(({ id, label, icon }) => <a key={id} href={`#${id}`}><FiscalIcon icon={icon} /> <span>{label}</span></a>)}
     </nav>}
-    {section === 'balcao' && <FiscalBalcao key={draft?.id || 'new'} perfilInicial={saleProfile} draft={draft} draftEnabled={expanded} podeEmitirOficial={role !== 'contador'} request={request} regras={() => setSection('configuracao')} acompanhar={() => { setSection('acompanhamento'); setReload(value => value + 1); }} saldo={saldo} />}
-    {section === 'acompanhamento' && <FiscalAcompanhamento request={request} />}
+    {section === 'balcao' && <FiscalBalcao key={draft?.id || 'new'} perfilInicial={saleProfile} draft={draft} draftEnabled={expanded} podeEmitirOficial={role !== 'contador'} request={request} regras={() => setSection('configuracao')} acompanhar={(filtro = '') => { setBuscaEmissao(filtro); setSection('acompanhamento'); setReload(value => value + 1); }} saldo={saldo} />}
+    {section === 'acompanhamento' && <FiscalAcompanhamento request={request} buscaInicial={buscaEmissao} />}
     {section === 'rascunhos' && expanded && <FiscalRascunhos request={request} onNew={() => openSale()} onOpen={selected => { setDraft(selected); setSection('balcao'); }} />}
     {section === 'acessos' && expanded && role !== 'contador' && <FiscalEquipe request={request} canManageAdmins={role === 'admin'} />}
     {error && <p role="alert" className="fiscal-alert">{error}</p>}

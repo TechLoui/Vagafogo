@@ -5,6 +5,8 @@ import { fiscalProfiles, type FiscalProfile } from './fiscalProfiles';
 import type { Draft, DraftLink } from './FiscalRascunhos';
 import { FiscalHeading, FiscalIcon } from './FiscalHeading';
 import { FiscalCatalogo } from './FiscalCatalogo';
+import { FiscalApiError } from './fiscalApi';
+import { FiscalEmissaoResultado, type RetornoEmissao } from './FiscalEmissaoResultado';
 
 export type FiscalRequest = (path: string, init?: RequestInit) => Promise<Response>;
 export type ModeloFiscal = 'nfse' | 'nfce' | 'nfe';
@@ -44,7 +46,7 @@ const etapasEmissao = [
 ];
 
 export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial = 'balcao', draft, draftEnabled, podeEmitirOficial = true }:
-  { request: FiscalRequest; acompanhar: () => void; regras: () => void; saldo: number | null; perfilInicial?: Perfil; draft?: Draft; draftEnabled?: boolean; podeEmitirOficial?: boolean }) {
+  { request: FiscalRequest; acompanhar: (filtro?: string) => void; regras: () => void; saldo: number | null; perfilInicial?: Perfil; draft?: Draft; draftEnabled?: boolean; podeEmitirOficial?: boolean }) {
   const initial = draft?.dados;
   const [perfil, setPerfil] = useState<Perfil>(initial?.perfil ?? perfilInicial);
   const [modeloProduto, setModeloProduto] = useState<'nfce' | 'nfe'>(initial?.modelo === 'nfe' ? 'nfe' : 'nfce');
@@ -71,6 +73,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
   const [classificacaoConferida, setClassificacaoConferida] = useState(false);
   const [previa, setPrevia] = useState<Previa | null>(null);
   const [busy, setBusy] = useState(false);
+  const [retorno, setRetorno] = useState<RetornoEmissao>();
   const [erro, setErro] = useState('');
   const [draftLink, setDraftLink] = useState<DraftLink | null>(draft ? { id: draft.id, versao: draft.versao } : null);
   const [savingDraft, setSavingDraft] = useState(false);
@@ -142,17 +145,39 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         descricao: modelo === 'nfse' ? descricao : '', centavos: total, itens, referenciaVenda, vendaAvulsaConferida, classificacaoConferida, ...(draftLink ? { rascunho: draftLink } : {}) };
       setPrevia(await (await request('emissao/previa', json(payload))).json());
       setEtapa(3);
-    } catch (e) { setErro(mensagem(e)); }
+    } catch (e) { setRetorno({ tipo: 'erro', fase: 'revisao', mensagem: mensagem(e) }); }
     finally { setBusy(false); }
   }
   async function emitir() {
-    if (busy || !previa || (previa.ambiente === 'producao' && !podeEmitirOficial)) return;
+    if (busy || savingDraft || retorno || !previa || (previa.ambiente === 'producao' && !podeEmitirOficial)) return;
     setBusy(true); setErro('');
+    setRetorno({ tipo: 'enviando' });
     try {
-      await request('emissao/confirmar', json({ token: previa.token, confirmado: true }));
-      acompanhar();
-    } catch (e) { setErro(mensagem(e)); }
+      const response = await request('emissao/confirmar', {
+        ...json({ token: previa.token, confirmado: true }), signal: AbortSignal.timeout(20_000),
+      });
+      const { id } = await response.json();
+      if (typeof id !== 'string' || !id) throw new Error('O servidor não retornou a referência da operação.');
+      if (previa.ambiente === 'producao') setDraftLink(null);
+      setRetorno({ tipo: 'registrada', id });
+    } catch (e) {
+      const erroConfirmado = e instanceof FiscalApiError && [400, 401, 403, 404, 409, 422].includes(e.status);
+      setRetorno({ tipo: 'erro', fase: erroConfirmado ? 'confirmacao' : 'incerta',
+        mensagem: erroConfirmado ? mensagem(e) : 'A comunicação foi interrompida antes de o painel receber a confirmação.' });
+    }
     finally { setBusy(false); }
+  }
+  function corrigir() {
+    setPrevia(null);
+    setEtapa(2);
+    setRetorno(undefined);
+  }
+  function fecharRetorno() {
+    const referencia = previa?.referenciaVenda || referenciaVenda.trim();
+    if (retorno?.tipo === 'registrada') acompanhar(referencia || retorno.id);
+    else if (retorno?.tipo === 'erro' && retorno.fase === 'incerta') acompanhar(referencia);
+    else if (retorno?.tipo === 'erro' && retorno.fase === 'confirmacao') corrigir();
+    else setRetorno(undefined);
   }
   const step = etapasEmissao[etapa - 1];
   return <section className="fiscal-box fiscal-wizard">
@@ -291,6 +316,9 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
           : <button className="fiscal-primary" disabled={busy || savingDraft} type="button" onClick={() => void emitir()}><FaFileInvoice /> {busy ? 'Enviando…' : ambiente === 'producao' ? 'Emitir nota oficial' : 'Enviar teste'}</button>}
       </div></div>
     </form>
+    {retorno && <FiscalEmissaoResultado request={request} retorno={retorno} modelo={modelo} modeloLabel={modelos[modelo]}
+      ambiente={previa?.ambiente ?? ambiente} total={previa?.centavos ?? total} referencia={previa?.referenciaVenda || referenciaVenda.trim()}
+      onAcompanhar={acompanhar} onCorrigir={corrigir} onClose={fecharRetorno} />}
   </section>;
 }
 

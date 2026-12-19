@@ -7,7 +7,7 @@ const steps = [
   ['Identifique a venda', 'Em Emissão manual, digite o nome ou código no campo Item do catálogo. Selecione o resultado e clique em Adicionar item. Brunch, bebidas e outros produtos podem ficar na mesma nota. Ajuste as quantidades e os valores cobrados.'],
   ['Preencha os dados fiscais', 'Informe a referência da venda e preencha a identificação do cliente conforme o modelo. Na NFS-e de trilha, selecione Sem identificação quando a operação permitir. Para pagamentos eletrônicos, use a instituição e a autorização do comprovante.'],
   ['Revise e confirme', 'Confira o tipo de nota, o ambiente, os itens e o total. Em produção, quem tem perfil de administrador fiscal pode confirmar a emissão oficial.'],
-  ['Acompanhe e baixe', 'Em Acompanhamento, use as abas de NFC-e, NF-e ou NFS-e para consultar cada tipo de nota e baixar PDF e XML. Em Histórico de serviços, use o ZIP para baixar juntos os documentos disponíveis das NFS-e exibidas.'],
+  ['Acompanhe e baixe', 'O retorno da emissão informa se a nota foi autorizada, está em processamento ou precisa de correção. Baixe o PDF e o XML no próprio retorno ou nas abas NFC-e, NF-e e NFS-e de Acompanhamento. Em Histórico de serviços, use o ZIP para baixar juntos os documentos disponíveis das NFS-e exibidas.'],
 ];
 const faq = [
   ['Qual documento escolher?', 'Trilha usa NFS-e. Brunch e produtos de balcão usam NFC-e ou NF-e conforme a operação. A contabilidade deve confirmar a classificação e a regra aplicada a cada venda.'],

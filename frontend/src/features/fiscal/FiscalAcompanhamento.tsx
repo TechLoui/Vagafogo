@@ -3,6 +3,7 @@ import { FaDownload, FaFileAlt, FaSyncAlt } from 'react-icons/fa';
 import { LuFileCheck2, LuFileJson, LuFiles, LuListChecks, LuReceiptText, LuSearch, LuSlidersHorizontal, LuTrees } from 'react-icons/lu';
 import { FiscalHeading, FiscalIcon } from './FiscalHeading';
 import type { FiscalRequest, ModeloFiscal } from './FiscalBalcao';
+import { baixarDocumentoFiscal, verificarOperacaoFiscal, type OperacaoFiscal } from './fiscalDocumentos';
 
 const statusLabel: Record<string, string> = {
   pronto: 'Na fila', enviando: 'Enviando', pendente: 'Aguardando autorização', autorizada: 'Autorizada', emitida: 'Autorizada',
@@ -10,21 +11,19 @@ const statusLabel: Record<string, string> = {
 };
 const modelos: Record<string, string> = { nfse: 'NFS-e', nfe: 'NF-e', nfce: 'NFC-e' };
 const money = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-type Operacao = { id: string; modelo: ModeloFiscal; centavos: number; estado: string; ambiente: string; notaId?: string;
-  referenciaVenda?: string; motivo?: string; atualizadoEm: number };
 type Documento = { id: string; valor?: string | null; numero?: number | string | null; status: string; criado_em?: string; competencia?: string | null };
 type NotaServico = { nota_id: number | string; nfse_numero?: string | null; valor?: string | null; status: string; competencia?: string | null; competencia_fiscal?: string | null };
 const PAGE_SIZE = 20;
 
-export function FiscalAcompanhamento({ request }: { request: FiscalRequest }) {
+export function FiscalAcompanhamento({ request, buscaInicial = '' }: { request: FiscalRequest; buscaInicial?: string }) {
   const [tab, setTab] = useState<'pedidos' | ModeloFiscal>('pedidos');
   const [ambiente, setAmbiente] = useState('producao');
-  const [busca, setBusca] = useState('');
+  const [busca, setBusca] = useState(buscaInicial);
   const [situacao, setSituacao] = useState('');
   const [page, setPage] = useState<number[]>([]);
   const [next, setNext] = useState<number | null>(null);
   const [recarregar, setRecarregar] = useState(0);
-  const [operacoes, setOperacoes] = useState<Operacao[]>([]);
+  const [operacoes, setOperacoes] = useState<OperacaoFiscal[]>([]);
   const [documentos, setDocumentos] = useState<Documento[]>([]);
   const [erro, setErro] = useState('');
   const [loading, setLoading] = useState(true);
@@ -64,20 +63,14 @@ export function FiscalAcompanhamento({ request }: { request: FiscalRequest }) {
 
   async function baixar(m: ModeloFiscal, id: string, formato: 'xml' | 'pdf') {
     setAcao(id); setErro('');
-    try {
-      const path = m === 'nfse' ? `notas/${id}/${formato === 'pdf' ? 'danfse' : 'xml'}` : `emissao/documentos/${m}/${id}/${formato}`;
-      const blob = await (await request(path)).blob();
-      const url = URL.createObjectURL(blob), a = document.createElement('a');
-      a.download = `${m}-${id}.${formato}`; a.href = url; a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (e) { setErro(e instanceof Error ? e.message : 'Documento indisponível.'); }
+    try { await baixarDocumentoFiscal(request, m, id, formato); }
+    catch (e) { setErro(e instanceof Error ? e.message : 'Documento indisponível.'); }
     finally { setAcao(''); }
   }
   async function verificar(id: string) {
     setAcao(id); setErro('');
     try {
-      const r = await request(`emissao/pedidos/${id}/verificar`, { method: 'POST' });
-      const atualizado = await r.json();
+      const atualizado = await verificarOperacaoFiscal(request, id);
       setOperacoes(all => all.map(p => p.id === id ? atualizado : p));
     } catch (e) { setErro(e instanceof Error ? e.message : 'Verificação indisponível.'); }
     finally { setAcao(''); }
@@ -85,7 +78,7 @@ export function FiscalAcompanhamento({ request }: { request: FiscalRequest }) {
   const docs = (m: ModeloFiscal, id: string) => <div className="fiscal-docs">{(['pdf','xml'] as const).map(f =>
     <button key={f} type="button" disabled={!!acao} onClick={() => void baixar(m, id, f)}>{f === 'pdf' ? <FaDownload aria-hidden="true" /> : <LuFileJson aria-hidden="true" />} {f.toUpperCase()}</button>)}</div>;
   const state = (s: string) => <span className={`fiscal-badge fiscal-badge--${s === 'autorizada' ? 'emitida' : s}`}>{statusLabel[s] || s}</span>;
-  const visiveis = operacoes.filter(p => (!situacao || p.estado === situacao) && (!busca || `${p.referenciaVenda || ''} ${p.notaId || ''}`.toLowerCase().includes(busca.trim().toLowerCase())));
+  const visiveis = operacoes.filter(p => (!situacao || p.estado === situacao) && (!busca || `${p.referenciaVenda || ''} ${p.notaId || ''} ${p.id}`.toLowerCase().includes(busca.trim().toLowerCase())));
   return <article className="fiscal-box fiscal-history fiscal-tracking" aria-labelledby="fiscal-tracking-title">
     <FiscalHeading icon={LuFileCheck2} id="fiscal-tracking-title" title="Retorno das emissões"
       detail="Confira a autorização e baixe os documentos. A fila de emissão manual se atualiza automaticamente."

@@ -26,7 +26,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   const { React, create, act, Fiscal } = mod.exports;
   const previous = global.fetch; const previousAct = global.IS_REACT_ACT_ENVIRONMENT;
   const previousDocument = global.document, previousBlobUrl = URL.createObjectURL;
-  let exportedBlob, exportedFilename;
+  let exportedBlob, exportedFilename, operacao, falhaDownload = false, falhaPrevia = false, falhaConfirmacao = false;
   global.document = { createElement: () => ({ click() { exportedFilename = this.download; } }) };
   URL.createObjectURL = blob => { exportedBlob = blob; return 'blob:fiscal-fixture'; };
   const calls = []; global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -34,7 +34,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     calls.push(String(url)); assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer fixture-token');
     const requestUrl = new URL(url);
     const route = requestUrl.pathname.split('/').at(-1);
-    if (route === 'previa' || route === 'confirmar') assert.equal(options.method, 'POST');
+    if (['previa', 'confirmar', 'verificar'].includes(route)) assert.equal(options.method, 'POST');
     else assert.equal(options.method, undefined);
     if (route === 'zip') {
       assert.equal(new URL(url).searchParams.get('ids'), '12');
@@ -51,9 +51,11 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     }
     if (route === 'danfse' || route === 'xml') {
       assert.equal(requestUrl.pathname, `/crm/fiscal/notas/1138/${route}`);
+      if (falhaDownload) return Response.json({ error: 'Documento indisponível no emissor.' }, { status: 502 });
       return new Response(`${route}-fixture`);
     }
     if (route === 'previa') {
+      if (falhaPrevia) return Response.json({ error: 'Confira a classificação dos itens.' }, { status: 422 });
       const body = JSON.parse(options.body);
       assert.equal(body.ambiente, 'homologacao');
       if (body.modelo === 'nfse') {
@@ -67,9 +69,24 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
         assert.equal(body.centavos, 15700);
         assert.deepEqual(body.itens.map(item => item.perfil), ['brunch', 'balcao', 'balcao']);
       }
-      return Response.json({ token: 'previa-fixture', modelo: body.modelo, ambiente: body.ambiente, centavos: body.centavos });
+      return Response.json({ token: `previa-${body.modelo}`, modelo: body.modelo, ambiente: body.ambiente, centavos: body.centavos });
     }
-    if (route === 'confirmar') assert.deepEqual(JSON.parse(options.body), { token: 'previa-fixture', confirmado: true });
+    if (route === 'confirmar') {
+      if (falhaConfirmacao) throw new TypeError('Failed to fetch');
+      const { token, confirmado } = JSON.parse(options.body);
+      assert.equal(confirmado, true);
+      assert.match(token, /^previa-nf(?:s|c)e$/);
+      operacao = token === 'previa-nfse'
+        ? { id: 'manual-fixture', modelo: 'nfse', centavos: 4000, estado: 'pendente' }
+        : { id: 'compra-fixture', modelo: 'nfce', centavos: 15700, estado: 'rejeitada', motivo: 'Confira a tributação.' };
+      operacao = { ...operacao, ambiente: 'homologacao', atualizadoEm: Date.now() };
+      return Response.json({ id: operacao.id }, { status: 202 });
+    }
+    if (route === 'verificar') {
+      assert.equal(requestUrl.pathname, '/crm/fiscal/emissao/pedidos/manual-fixture/verificar');
+      operacao = { ...operacao, estado: 'autorizada', notaId: '1138' };
+      return Response.json(operacao);
+    }
     const fixtures = {
       status: { configurado: true, ambiente: 'producao' }, saldo: { notas_disponiveis: 0 },
       certificado: { certificado: { definido: false, validade: null, dias_restantes: null, status: 'falta' } },
@@ -81,7 +98,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
         { codigo: '3', descricao: 'Geleia', perfil: 'balcao', centavos: 2400 },
         { codigo: '4', descricao: 'Trilha', perfil: 'trilha', centavos: 4000 },
       ] },
-      confirmar: { id: 'manual-fixture' }, pedidos: { operacoes: [], proximo: null },
+      pedidos: { operacoes: operacao ? [operacao] : [], proximo: null },
     };
     return new Response(JSON.stringify(fixtures[route]), { headers: { 'Content-Type': 'application/json' } });
   };
@@ -130,7 +147,20 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.ok(calls.every(url => !url.endsWith('/confirmar')));
     await act(async () => button('Enviar teste').props.onClick());
     assert.ok(calls.some(url => url.endsWith('/confirmar')));
-    assert.match(text(), /Acompanhamento/);
+    assert.match(text(), /Aguardando autorização/);
+    assert.equal(button('Baixar PDF'), undefined);
+    await act(async () => button('Verificar situação').props.onClick());
+    assert.match(text(), /Nota emitida com sucesso/);
+    falhaDownload = true;
+    await act(async () => button('Baixar PDF').props.onClick());
+    assert.match(text(), /Falha ao baixar o PDF/);
+    falhaDownload = false;
+    await act(async () => button('Baixar PDF').props.onClick());
+    assert.equal(exportedFilename, 'nfse-1138.pdf');
+    await act(async () => button('Baixar XML').props.onClick());
+    assert.equal(exportedFilename, 'nfse-1138.xml');
+    await act(async () => button('Ver acompanhamento').props.onClick());
+    assert.equal(view.root.findByProps({ placeholder: 'Pedido ou nota' }).props.value, 'manual-fixture');
     await act(async () => button('NFS-e · serviço').props.onClick());
     assert.match(text(), /NFS-e[\s\S]{0,30}32/);
     assert.match(text(), /Autorizada/);
@@ -174,7 +204,25 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.equal(quantidades.length, 3);
     await act(async () => quantidades[1].props.onChange({ target: { value: '2' } }));
     await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+    falhaPrevia = true;
+    await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+    assert.match(text(), /Revise os dados da nota/);
+    assert.match(text(), /Confira a classificação dos itens/);
+    await act(async () => button('Voltar à nota').props.onClick());
+    falhaPrevia = false;
     await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
     assert.match(text(), /R\$\s*157,00/);
+    await act(async () => button('Enviar teste').props.onClick());
+    assert.match(text(), /Nota rejeitada/);
+    assert.match(text(), /Confira a tributação/);
+    assert.equal(button('Baixar XML'), undefined);
+    await act(async () => button('Corrigir dados').props.onClick());
+    assert.match(text(), /Cliente e dados fiscais/);
+    await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+    falhaConfirmacao = true;
+    await act(async () => button('Enviar teste').props.onClick());
+    assert.match(text(), /Envio a confirmar/);
+    assert.match(text(), /Confira Acompanhamento antes de tentar emitir novamente/);
+    assert.equal(button('Baixar XML'), undefined);
   } finally { if (view) await act(async () => view.unmount()); global.fetch = previous; global.IS_REACT_ACT_ENVIRONMENT = previousAct; global.document = previousDocument; URL.createObjectURL = previousBlobUrl; }
 });
