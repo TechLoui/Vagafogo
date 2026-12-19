@@ -159,7 +159,7 @@ export function montarRotasEmissaoFiscal(router: Router) {
     res.json(await listarReservasFiscais(offset, id));
   }));
   router.post('/emissao/reservas/:id/revisar', exigirAdminFiscal, wrap(async (req, res) => {
-    const { trilhaCentavos, instituicao, autorizacao, endereco } = req.body || {};
+    const { trilhaCentavos, instituicao, autorizacao, endereco, competencia } = req.body || {};
     let vinculo: { cnpj: string; autorizacao: string } | undefined;
     if (instituicao !== undefined || autorizacao !== undefined) {
       const cnpj = digits(instituicao);
@@ -171,6 +171,7 @@ export function montarRotasEmissaoFiscal(router: Router) {
     }
     await revisarReservaFiscal(validaId(req.params.id), {
       ...(trilhaCentavos !== undefined ? { trilhaCentavos } : {}), ...(vinculo ? { vinculo } : {}),
+      ...(competencia !== undefined ? { competencia } : {}),
       ...(endereco ? { endereco: validarEndereco(endereco) } : {}),
     });
     res.json({ estado: 'aguardando' });

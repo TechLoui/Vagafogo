@@ -7,7 +7,7 @@ import { baixarDocumentoFiscal, verificarOperacaoFiscal, type FormatoFiscal, typ
 type ReservaFiscal = { id: string; pagoEm: number; estado: string; motivo?: string; nome: string; atividade: string;
   data: string; horario: string; centavos: number; forma: string; cancelada: boolean; documentos: OperacaoFiscal[] };
 const situacoes: Record<string, string> = {
-  aguardando: 'Em conferência', programada: 'Programada', pendencia: 'Revisão necessária', pronta: 'Na fila', pronto: 'Na fila',
+  aguardando: 'Em conferência', programada: 'Em conferência', pendencia: 'Revisão necessária', pronta: 'Na fila', pronto: 'Na fila',
   enviando: 'Enviando', pendente: 'Aguardando autorização', autorizada: 'Autorizada', falhou: 'Falha no envio', rejeitada: 'Rejeitada',
   denegada: 'Denegada', incerto: 'Envio a confirmar', cancelada: 'Cancelada', falha_emissor: 'Falha no emissor',
 };
@@ -23,6 +23,7 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [trilha, setTrilha] = useState('');
+  const [competencia, setCompetencia] = useState('');
   const [instituicao, setInstituicao] = useState('');
   const [autorizacao, setAutorizacao] = useState('');
   const [endereco, setEndereco] = useState<Record<string, string>>({});
@@ -36,6 +37,7 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
     try {
       await request(`emissao/reservas/${reserva.id}/revisar`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...(trilha ? { trilhaCentavos: parcela } : {}), ...(instituicao || autorizacao ? { instituicao, autorizacao } : {}),
+          ...(competencia ? { competencia } : {}),
           ...(Object.values(endereco).some(Boolean) ? { endereco: { ...endereco, uf: 'GO' } } : {}) }) });
       onDone();
     } catch (error) { setErro(error instanceof Error ? error.message : 'Não foi possível encaminhar a revisão.'); }
@@ -49,6 +51,10 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
         <summary>Rateio do combo</summary>
         <div className="fiscal-form-grid"><label>Parcela da trilha (R$)<input inputMode="decimal" value={trilha} placeholder="0,00" onChange={e => setTrilha(e.target.value)} /></label>
           <p>Parcela do brunch <strong>{trilha && parcela > 0 && parcela < reserva.centavos ? money.format((reserva.centavos - parcela) / 100) : '—'}</strong></p></div>
+      </details>
+      <details>
+        <summary>Competência da NFS-e</summary>
+        <div className="fiscal-form-grid"><label>Competência confirmada pela contabilidade<input type="month" value={competencia} onChange={e => setCompetencia(e.target.value)} /></label></div>
       </details>
       <details>
         <summary>Vínculo do pagamento eletrônico</summary>
@@ -106,7 +112,7 @@ export function FiscalReservas({ request, podeRevisar, refresh }: { request: Fis
   }
   return <section className="fiscal-box fiscal-reservas" aria-labelledby="fiscal-reservas-title">
     <FiscalHeading icon={LuCalendarCheck} id="fiscal-reservas-title" title="Notas das reservas"
-      detail="Acompanhe os pagamentos pelo Asaas e as notas emitidas pelo Notas Dev para cada reserva."
+      detail="A emissão começa quando o Asaas confirma o pagamento. Confira os documentos do Notas Dev e as pendências de cada reserva."
       actions={<button type="button" disabled={consultando} onClick={recarregar}><LuRefreshCw aria-hidden="true" /> Atualizar</button>} />
     <form className="fiscal-filters fiscal-reserva-filtros" onSubmit={buscar}>
       <label><span><LuSearch aria-hidden="true" /> Código interno da reserva</span><input type="search" value={busca} maxLength={60} onChange={e => setBusca(e.target.value)} placeholder="Cole o código da reserva" /></label>

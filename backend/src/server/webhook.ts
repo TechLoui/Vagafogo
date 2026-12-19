@@ -14,6 +14,7 @@ import { classificarDataDisparo, normalizarDataDisparo } from "../services/whats
 import { normalizarStatusReserva } from "../services/reservaStatus";
 import { revalidateAffiliateWebhook } from "../services/affiliatesReferral";
 import { obterFirestoreAdmin } from "../services/firebaseAdmin";
+import { sinalizarPagamentoFiscal } from "../services/fiscalReservas";
 import { timingSafeEqual } from "crypto";
 import { FieldValue as AdminFieldValue } from "firebase-admin/firestore";
 
@@ -502,6 +503,7 @@ export async function processarWebhookPagamento(payload: WebhookPayload) {
     if (correctionId) throw new Error('FIREBASE_ADMIN_UNAVAILABLE');
     await updateDoc(reservaRef, paidPatch);
   }
+  sinalizarPagamentoFiscal();
 
   const reserva: Record<string, any> = {
     ...reservaExistente,

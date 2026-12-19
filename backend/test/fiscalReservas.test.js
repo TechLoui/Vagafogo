@@ -1,8 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { perfisFiscaisReserva, ratearReserva } = require('../dist/services/fiscalReservas');
+const { competenciaNfseReserva, perfisFiscaisReserva, prepararReserva, ratearReserva } = require('../dist/services/fiscalReservas');
 const { verificarPagamentoReserva } = require('../dist/services/fiscalReservaPagamento');
-const { operacoesDaReserva } = require('../dist/services/fiscalWorkflow');
+const fiscalWorkflow = require('../dist/services/fiscalWorkflow');
+const { operacoesDaReserva } = fiscalWorkflow;
+const firebaseAdmin = require('../dist/services/firebaseAdmin');
+const { FieldValue } = require('firebase-admin/firestore');
 const { configInicial } = require('../dist/services/fiscalDocument');
 
 test('reconhece experiências e exige rateio exato do combo', () => {
@@ -50,4 +53,69 @@ test('repetições da cobrança e troca de modelo de produto mantêm uma referê
   assert.notEqual(primeira[0].ref.id, primeira[1].ref.id);
   assert.equal(primeira[0].dados.reservaCentavos, 16000);
   assert.equal(primeira[0].dados.referenciaVenda, 'RESERVA-RESERVA-EXEMPLO-TRILHA');
+});
+
+test('competência da NFS-e respeita a virada de mês no horário de Brasília', () => {
+  const agora = new Date('2027-01-01T01:30:00.000Z');
+  assert.equal(competenciaNfseReserva('2026-12', agora), '2026-12');
+  assert.throws(() => competenciaNfseReserva('2027-01', agora), /mês futuro/);
+  assert.throws(() => competenciaNfseReserva('2026-13', agora), /ano e mês/);
+});
+
+test('reserva futura já programada dispara imediatamente após confirmar o pagamento e mantém emissão única', async t => {
+  const agora = new Date('2026-12-19T18:00:00.000Z');
+  t.mock.timers.enable({ apis: ['Date'], now: agora });
+  const id = 'reserva-exemplo';
+  const key = `_fiscal_reservas/${id}`;
+  const dados = new Map([
+    [key, { pagamentoId: 'pay_exemplo', pagoEm: Date.now(), estado: 'programada', proxima: Date.parse('2026-12-22T03:00:00Z') }],
+    [`reservas/${id}`, { nome: 'Pessoa Teste', cpf: '52998224725', asaasPaymentId: 'pay_exemplo', status: 'pago', valor: 40, data: '2026-12-22', atividade: 'Trilha Ecológica' }],
+    ['_fiscal_config/regras', { ...configInicial, trilha: { ...configInicial.trilha, aprovada: true } }],
+  ]);
+  const snapshot = ref => ({ id: ref.id, exists: dados.has(ref.key), data: () => dados.get(ref.key), get: field => dados.get(ref.key)?.[field] });
+  let transacao = Promise.resolve();
+  const banco = {
+    collection: prefix => ({ doc: id => {
+      const ref = { id, key: `${prefix}/${id}` };
+      return { ...ref, get: async () => snapshot(ref) };
+    } }),
+    runTransaction(operation) {
+      const atual = transacao.then(() => operation({
+        get: async ref => snapshot(ref), getAll: async (...refs) => refs.map(snapshot),
+        create(ref, values) { assert.equal(dados.has(ref.key), false); dados.set(ref.key, values); },
+        update(ref, values) {
+          const atualizados = { ...dados.get(ref.key) };
+          for (const [field, value] of Object.entries(values)) {
+            if (value instanceof FieldValue && value.isEqual(FieldValue.delete())) delete atualizados[field];
+            else atualizados[field] = value;
+          }
+          dados.set(ref.key, atualizados);
+        },
+      }));
+      transacao = atual.catch(() => undefined);
+      return atual;
+    },
+  };
+  const disparos = [];
+  t.mock.method(firebaseAdmin, 'obterFirestoreAdmin', () => banco);
+  t.mock.method(fiscalWorkflow, 'processarOperacaoFiscal', async id => disparos.push(id));
+  const antes = { ASAAS_API_KEY: process.env.ASAAS_API_KEY, NOTAS_DEV_API_KEY: process.env.NOTAS_DEV_API_KEY, NOTAS_DEV_EMPRESA_ID: process.env.NOTAS_DEV_EMPRESA_ID };
+  Object.assign(process.env, { ASAAS_API_KEY: 'fixture', NOTAS_DEV_API_KEY: 'fixture', NOTAS_DEV_EMPRESA_ID: 'fixture' });
+  t.after(() => { for (const [campo, valor] of Object.entries(antes)) { if (valor === undefined) delete process.env[campo]; else process.env[campo] = valor; } });
+  t.mock.method(global, 'fetch', async url => {
+    if (url.endsWith('/payments/pay_exemplo')) return Response.json({ id: 'pay_exemplo', externalReference: id, status: 'RECEIVED', value: 40, billingType: 'PIX' });
+    if (url.endsWith('/certificado')) return Response.json({ certificado: { definido: true, status: 'ok' } });
+    if (url.endsWith('/prontidao')) return Response.json({ prontidao: { pronto: true } });
+    assert.ok(url.endsWith('/saldo'));
+    return Response.json({ notas_disponiveis: 6 });
+  });
+  await Promise.all([prepararReserva(id), prepararReserva(id)]);
+  const trabalho = dados.get(key);
+  assert.equal(trabalho.estado, 'enviada');
+  assert.deepEqual(disparos, trabalho.operacoes);
+  assert.equal(disparos.length, 1);
+  const nota = dados.get(`_fiscal_operacoes/${disparos[0]}`);
+  assert.equal(nota.ambiente, 'producao');
+  assert.equal(nota.doc.payload.competencia_fiscal, '2026-12');
+  assert.equal(nota.proxima, Date.now());
 });

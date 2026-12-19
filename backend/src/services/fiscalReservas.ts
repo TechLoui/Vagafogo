@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { digits, FiscalError, montarDocumento, safeId, str, type Preferencias } from './fiscalDocument';
-import { configFiscal, configRef, dbFiscal, lerConfig, operacaoPublica, operacoesDaReserva, prontidaoDocumento } from './fiscalWorkflow';
+import { configFiscal, configRef, dbFiscal, lerConfig, operacaoPublica, operacoesDaReserva, processarOperacaoFiscal, prontidaoDocumento } from './fiscalWorkflow';
 import { centavosDaReserva, consultarAsaasFiscal, pagamentoDaReserva, verificarPagamentoReserva } from './fiscalReservaPagamento';
 
 const FILA = '_fiscal_reservas';
@@ -11,7 +11,7 @@ const LEASE = 150_000;
 const formas = { PIX: 'pix', CREDIT_CARD: 'cartao_credito', DEBIT_CARD: 'cartao_debito', BOLETO: 'boleto' } as const;
 const diaLocal = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
 type Perfil = 'trilha' | 'brunch';
-type Revisao = { trilhaCentavos?: number; vinculo?: { cnpj: string; autorizacao: string }; endereco?: Record<string, string> };
+type Revisao = { trilhaCentavos?: number; competencia?: string; vinculo?: { cnpj: string; autorizacao: string }; endereco?: Record<string, string> };
 type Trabalho = {
   pagamentoId: string; pagoEm: number; atualizadoEm: number; proxima?: number; lease?: string; tentativas?: number;
   estado: 'aguardando' | 'programada' | 'pendencia' | 'enviada'; motivo?: string; operacoes?: string[]; revisao?: Revisao;
@@ -20,6 +20,16 @@ type Trabalho = {
 const nomeFiscal = (name: unknown) => str(name).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const diaValido = (day: unknown): day is string => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)
   && Number.isFinite(Date.parse(`${day}T12:00:00Z`)) && new Date(`${day}T12:00:00Z`).toISOString().slice(0, 10) === day;
+
+export function competenciaNfseReserva(competencia: unknown, agora = new Date()) {
+  if (typeof competencia !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(competencia)) {
+    throw new FiscalError('Informe a competência da NFS-e no formato ano e mês.');
+  }
+  if (competencia > diaLocal.format(agora).slice(0, 7)) {
+    throw new FiscalError('A competência da NFS-e está em mês futuro. Confirme com a contabilidade a competência aplicável antes de emitir.');
+  }
+  return competencia;
+}
 
 export function perfisFiscaisReserva(nomes: string[]): Perfil[] {
   const perfis = nomes.map(name => {
@@ -61,7 +71,7 @@ async function prepararDocumentos(db: FirebaseFirestore.Firestore, id: string, t
   const base = { ambiente: 'producao', ...comprador };
   const documentos = [];
   if (parcelas.trilha) documentos.push(montarDocumento({ ...base, modelo: 'nfse', centavos: parcelas.trilha,
-    descricao: 'Visitação à Trilha Vagafogo', competencia: reserva.data.slice(0, 7) }, config));
+    descricao: 'Visitação à Trilha Vagafogo', competencia: competenciaNfseReserva(trabalho.revisao?.competencia ?? reserva.data.slice(0, 7)) }, config));
   if (parcelas.brunch) {
     const pagamento = formas[pago.billingType as keyof typeof formas];
     if (!pagamento) throw new FiscalError('Confira a forma de pagamento usada no brunch.');
@@ -118,14 +128,16 @@ async function registrarPagamentos(inicio: Timestamp) {
   });
 }
 
-async function prepararReserva(id: string) {
+export async function prepararReserva(id: string) {
   const db = dbFiscal();
   const ref = db.collection(FILA).doc(id);
   const lease = randomUUID();
   const trabalho = await db.runTransaction(async tx => {
     const job = (await tx.get(ref)).data() as Trabalho | undefined;
-    if (!job || job.proxima === undefined || job.proxima > Date.now() || job.operacoes?.length) return;
-    tx.update(ref, { lease, proxima: Date.now() + LEASE });
+    const agora = Date.now();
+    const agendadaSemEnvio = job?.estado === 'programada' && !job.lease;
+    if (!job || job.operacoes?.length || (!agendadaSemEnvio && (job.proxima === undefined || job.proxima > agora))) return;
+    tx.update(ref, { lease, proxima: agora + LEASE, ...(agendadaSemEnvio ? { estado: 'aguardando', motivo: FieldValue.delete() } : {}) });
     return job;
   });
   if (!trabalho) return;
@@ -141,15 +153,10 @@ async function prepararReserva(id: string) {
       throw new FiscalError('Confira a situação da reserva e a cobrança vinculada antes de emitir.');
     }
     if (!diaValido(reserva.data)) throw new FiscalError('Confirme a data da visita antes da emissão.');
-    if (reserva.data > diaLocal.format(new Date())) {
-      const inicioDaVisita = Date.parse(`${reserva.data}T00:00:00-03:00`);
-      await finalizar({ estado: 'programada', motivo: 'Emissão programada para a data da visita.', proxima: Math.min(inicioDaVisita, Date.now() + 15 * 60_000) });
-      return;
-    }
     const config = await configFiscal();
     const docs = await prepararDocumentos(db, id, trabalho, reserva, config);
     const operacoes = operacoesDaReserva(db, id, docs, config, { id: trabalho.pagamentoId, centavos: centavosDaReserva(reserva.valor) });
-    await db.runTransaction(async tx => {
+    const ids = await db.runTransaction(async tx => {
       if ((await tx.get(ref)).get('lease') !== lease) return;
       const atual = (await tx.get(reservaRef)).data();
       if (!atual || atual.status !== 'pago' || pagamentoDaReserva(atual) !== trabalho.pagamentoId
@@ -164,7 +171,9 @@ async function prepararReserva(id: string) {
       operacoes.forEach((op, index) => { if (!existentes[index].exists) tx.create(op.ref, op.dados); });
       tx.update(ref, { estado: 'enviada', operacoes: operacoes.map(op => op.ref.id), atualizadoEm: Date.now(),
         lease: FieldValue.delete(), proxima: FieldValue.delete(), motivo: FieldValue.delete() });
+      return operacoes.map(op => op.ref.id);
     });
+    for (const idOperacao of ids ?? []) void processarOperacaoFiscal(idOperacao).catch(() => undefined);
   } catch (error) {
     const motivo = error instanceof FiscalError ? error.message : 'Falha temporária ao preparar a emissão.';
     const tentativas = (trabalho.tentativas ?? 0) + 1;
@@ -182,7 +191,8 @@ export async function listarReservasFiscais(antes: number, id?: string) {
     const data = doc.data() as Trabalho;
     const [reservaSnap, ...notas] = await db.getAll(db.collection('reservas').doc(doc.id), ...(data.operacoes || []).map(id => db.collection('_fiscal_operacoes').doc(id)));
     const reserva = reservaSnap.data();
-    return { id: doc.id, pagoEm: data.pagoEm, estado: data.estado, motivo: data.motivo,
+    return { id: doc.id, pagoEm: data.pagoEm, estado: data.estado === 'programada' ? 'aguardando' : data.estado,
+      motivo: data.estado === 'programada' ? undefined : data.motivo,
       nome: str(reserva?.nome), atividade: str(reserva?.atividade), data: str(reserva?.data, 10), horario: str(reserva?.horario, 15),
       centavos: centavosDaReserva(reserva?.valor), forma: str(reserva?.formaPagamento, 24), cancelada: reserva?.status !== 'pago',
       documentos: notas.filter(nota => nota.exists).map(operacaoPublica) };
@@ -191,6 +201,7 @@ export async function listarReservasFiscais(antes: number, id?: string) {
 }
 
 export async function revisarReservaFiscal(id: string, revisao: Revisao) {
+  if (revisao.competencia !== undefined) competenciaNfseReserva(revisao.competencia);
   const db = dbFiscal();
   const ref = db.collection(FILA).doc(id);
   await db.runTransaction(async tx => {
@@ -202,24 +213,45 @@ export async function revisarReservaFiscal(id: string, revisao: Revisao) {
       || revisao.trilhaCentavos >= centavosDaReserva(reserva.valor))) throw new FiscalError('A parcela da trilha deve ser maior que zero e menor que o total pago.');
     tx.update(ref, { estado: 'aguardando', revisao: { ...job.revisao, ...revisao }, motivo: FieldValue.delete(), tentativas: 0, proxima: Date.now(), atualizadoEm: Date.now() });
   });
+  sinalizarPagamentoFiscal();
 }
 
 let timer: NodeJS.Timeout | undefined;
+let solicitarExecucao: (() => void) | undefined;
+
+export function sinalizarPagamentoFiscal() {
+  solicitarExecucao?.();
+}
+
 export function iniciarFiscalReservas() {
   if (timer) return;
   const inicio = Timestamp.now();
   let executando = false;
+  let novaRodada = false;
   const run = async () => {
-    if (executando) return;
     executando = true;
     try {
-      await registrarPagamentos(inicio);
-      const fila = await dbFiscal().collection(FILA).where('proxima', '<=', Date.now()).orderBy('proxima').limit(8).get();
-      for (const job of fila.docs) await prepararReserva(job.id).catch(() => undefined);
-    } catch { /* O cursor permanece salvo para a próxima tentativa. */ }
+      do {
+        novaRodada = false;
+        try {
+          await registrarPagamentos(inicio);
+          const fila = dbFiscal().collection(FILA);
+          const [pendentes, programadas] = await Promise.all([
+            fila.where('proxima', '<=', Date.now()).orderBy('proxima').limit(8).get(),
+            fila.where('estado', '==', 'programada').limit(8).get(),
+          ]);
+          const ids = new Set([...pendentes.docs, ...programadas.docs].map(job => job.id));
+          for (const id of ids) await prepararReserva(id).catch(() => undefined);
+        } catch { /* O cursor permanece salvo para a próxima tentativa. */ }
+      } while (novaRodada);
+    }
     finally { executando = false; }
   };
-  timer = setInterval(() => void run(), INTERVAL);
+  solicitarExecucao = () => {
+    novaRodada = true;
+    if (!executando) void run();
+  };
+  timer = setInterval(solicitarExecucao, INTERVAL);
   timer.unref();
-  void run();
+  solicitarExecucao();
 }

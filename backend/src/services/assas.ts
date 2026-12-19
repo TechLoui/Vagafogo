@@ -35,6 +35,7 @@ import { obterFirestoreAdmin } from "./firebaseAdmin";
 import { concluirLeadAgenteComReserva, obterCheckoutAgente } from "./agentReservationTools";
 import { AffiliateError, affiliateHash, type CommercialAttribution } from "./affiliates";
 import { snapshotAffiliateContext, recordAffiliatePaymentEvidence } from "./affiliatesReferral";
+import { sinalizarPagamentoFiscal } from "./fiscalReservas";
 
 const PREFIXO_VAGAS_EXTRAS_GERAIS = "geral::";
 
@@ -1304,7 +1305,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
         await updateDoc(reservaRef, {
           status: "pago",
           confirmada: true,
-          dataPagamento: new Date(),
+          dataPagamento: reservaExistente.dataPagamento ?? new Date(),
           ...(reservaVeioDoAgente(atribuicao)
             ? { whatsappAgenteConfirmacaoPagamentoPendente: true }
             : {}),
@@ -1315,6 +1316,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
           }),
         });
 
+        sinalizarPagamentoFiscal();
         if (reservaVeioDoAgente(atribuicao)) {
           await concluirLeadAgenteComReserva(
             telefoneSessaoAgente(atribuicao, telefone),
