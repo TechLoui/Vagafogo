@@ -2,6 +2,8 @@ import { auth } from '../../../firebase';
 
 const API = import.meta.env.VITE_API_BASE ?? 'https://vagafogo-production.up.railway.app';
 
+export type FiscalRole = 'admin' | 'admin_fiscal' | 'contador';
+
 export class FiscalApiError extends Error {
   readonly status: number;
 

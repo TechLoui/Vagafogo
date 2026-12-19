@@ -72,9 +72,9 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.match(await exportedBlob.text(), /125.50/);
     await act(async () => view.root.findByType('select').props.onChange({ target: { value: 'rejeitada' } }));
     assert.ok(calls.some(url => url.includes('status=rejeitada')));
-    await act(async () => button('Rotina e ajuda').props.onClick());
+    await act(async () => button('Manual fiscal').props.onClick());
     assert.match(text(), /Da venda ao documento fiscal/);
-    assert.equal(view.root.findAllByType('details').length, 6);
+    assert.equal(view.root.findByProps({ className: 'fiscal-manual' }).findAllByType('details').length, 6);
     assert.ok(calls.every(url => !url.includes('/avulsa') && !url.includes('cancelar')));
     await act(async () => button('Visão geral').props.onClick());
     const trilha = view.root.findAllByType('button').find(b => b.props.className === 'fiscal-portal-sale' && b.findAllByType('strong').some(s => s.children.includes('Trilha')));

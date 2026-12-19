@@ -1,0 +1,37 @@
+.aff-auth-page.fiscal-login {
+  --aff-accent: #28513b;
+  --aff-text: #21352a;
+  --aff-muted: #4d6254;
+  --aff-border: #e0ded0;
+  background: radial-gradient(ellipse at 80% 10%, #e7eddb, transparent 60%), #f6f4eb;
+}
+
+.fiscal-login .aff-auth-shell {
+  max-width: 1010px;
+  grid-template-columns: 1.1fr 1fr;
+  border-radius: 26px 44px 26px 26px;
+  background: #fffdf6;
+  box-shadow: 0 22px 75px #193e2421;
+}
+
+.fiscal-login .aff-auth-story { min-height: 540px; background-position: 65% center; }
+.fiscal-login .aff-auth-card { background: transparent; }
+.fiscal-login .aff-auth-card .aff-button:hover { background: #1e4431; }
+
+.fiscal-login-brand { display: inline-flex; align-items: center; margin-bottom: 24px; }
+.fiscal-login-brand img { width: 152px; height: 44px; object-fit: contain; object-position: left center; }
+.fiscal-login-heading { display: flex; align-items: center; gap: 11px; margin-bottom: 10px; }
+.fiscal-login-heading img, .fiscal-access-state > img {
+  width: 55px; height: 55px; object-fit: contain; padding: 6px;
+  border: 1px solid #e8dfc8; background: #f4eedc; border-radius: 13px;
+}
+.fiscal-login .fiscal-login-heading h1 { margin: 0; font-family: Georgia, serif; font-size: clamp(1.8rem, 4vw, 2.55rem); font-weight: 500; }
+.fiscal-login .aff-auth-card .aff-form { padding-top: 16px; }
+.fiscal-login .aff-auth-card .aff-help { margin-top: 0; }
+.fiscal-access-state { background: radial-gradient(ellipse at top, #f5f4e9, #edf1e7); }
+.fiscal-access-state > img { margin: 0 auto 12px; }
+
+@media (max-width: 860px) {
+  .fiscal-login .aff-auth-shell { max-width: 460px; border-radius: 21px 34px 21px 21px; }
+  .fiscal-login-brand { margin-bottom: 19px; }
+}

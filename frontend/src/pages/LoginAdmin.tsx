@@ -6,9 +6,12 @@ import { FaArrowRight, FaEye, FaEyeSlash, FaLeaf, FaLock } from 'react-icons/fa'
 import { auth } from '../../firebase';
 import logo from '../assets/logo.jpg';
 import heroImage from '../assets/hero/hero-1-800.webp';
-import fiscalHero from '../assets/hero/hero-2-800.webp';
+import fiscalHero from '../assets/fiscal/banner-painel.webp';
+import fiscalLogo from '../assets/home-icons/vagafogo-horizontal-black-v1.png';
+import { accessArt } from '../features/fiscal/fiscalArtwork';
 import { FISCAL_PORTAL_PATH } from '../features/fiscal/fiscalNavigation';
 import '../features/affiliates/Affiliate.css';
+import '../features/fiscal/fiscalLogin.css';
 
 export function LoginAdmin({ fiscal = false }: { fiscal?: boolean }) {
   const [email, setEmail] = useState('');
@@ -38,15 +41,20 @@ export function LoginAdmin({ fiscal = false }: { fiscal?: boolean }) {
   };
 
   return (
-    <main className="aff-auth-page aff-auth-page--login aff-auth-page--admin" id="conteudo-principal" tabIndex={-1}>
+    <main className={`aff-auth-page aff-auth-page--login aff-auth-page--admin${fiscal ? ' fiscal-login' : ''}`} id="conteudo-principal" tabIndex={-1}>
       <div className="aff-auth-shell">
         <aside className="aff-auth-story" style={{ backgroundImage: `linear-gradient(180deg, ${fiscal ? '#18302225, #112d20ed' : '#33241722, #2d2112ed'}), url(${fiscal ? fiscalHero : heroImage})` }}>
           <span className="aff-eyebrow"><FaLeaf aria-hidden="true" /> {fiscal ? 'Gestão fiscal' : 'Gestão Vagafogo'}</span>
           <div>{fiscal ? <h2>Notas fiscais da Vagafogo</h2> : <><h2>Reservas em um só lugar.</h2><p>Agenda, atendimento e organização de cada visita.</p></>}</div>
         </aside>
         <section className="aff-auth-card" aria-labelledby="admin-login-title">
-          <a href="/" className="aff-brand"><img src={logo} alt="" /><span>Vagafogo<small>{fiscal ? 'Painel fiscal' : 'Painel administrativo'}</small></span></a>
-          <h1 id="admin-login-title">{fiscal ? 'Acesso fiscal' : 'Acesso administrativo'}</h1>
+          {fiscal ? <>
+            <a href="/" className="fiscal-login-brand"><img src={fiscalLogo} alt="Vagafogo" /></a>
+            <div className="fiscal-login-heading"><img src={accessArt} alt="" /><h1 id="admin-login-title">Acesso fiscal</h1></div>
+          </> : <>
+            <a href="/" className="aff-brand"><img src={logo} alt="" /><span>Vagafogo<small>Painel administrativo</small></span></a>
+            <h1 id="admin-login-title">Acesso administrativo</h1>
+          </>}
           <p>{fiscal ? 'Entre com a conta autorizada para emitir e consultar notas.' : 'Entre para gerenciar as reservas.'}</p>
           <form className="aff-form" onSubmit={(event) => void submit(event)} aria-busy={busy || authLoading}>
             {error && <p className="aff-alert aff-alert--error" id="admin-login-error" role="alert">{error}</p>}

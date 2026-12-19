@@ -6,14 +6,16 @@ import { auth } from '../../../firebase';
 import { AffiliateAccountChoice } from '../affiliates/AffiliateAccountChoice';
 import '../affiliates/Affiliate.css';
 import AdminFiscal from './AdminFiscal';
-import { FiscalApiError, requestFiscal } from './fiscalApi';
+import { FiscalApiError, requestFiscal, type FiscalRole } from './fiscalApi';
 import { FISCAL_LOGIN_PATH } from './fiscalNavigation';
+import { accessArt } from './fiscalArtwork';
+import './fiscalLogin.css';
 
 export function FiscalAccess() {
   const [user, loading] = useAuthState(auth);
   const [params] = useSearchParams();
   const [checkedUid, setCheckedUid] = useState('');
-  const [permission, setPermission] = useState<{ role: 'admin' | 'contador'; expanded: boolean } | null>(null);
+  const [permission, setPermission] = useState<{ role: FiscalRole; expanded: boolean } | null>(null);
   const [message, setMessage] = useState('');
   const [attempt, setAttempt] = useState(0);
   const uid = user?.uid;
@@ -29,7 +31,7 @@ export function FiscalAccess() {
           await requestFiscal('status');
           return { uid, role: 'admin', expanded: false };
         });
-        if (result.uid !== uid || !['admin', 'contador'].includes(result.role)) throw new Error('A sessão não corresponde à conta do painel fiscal.');
+        if (result.uid !== uid || !['admin', 'admin_fiscal', 'contador'].includes(result.role)) throw new Error('A sessão não corresponde à conta do painel fiscal.');
         if (active) setPermission({ role: result.role, expanded: result.expanded !== false });
       } catch (error) {
         if (active) {
@@ -43,7 +45,8 @@ export function FiscalAccess() {
 
   if (loading || (uid && uid !== checkedUid)) return <main className="aff-access-state" role="status">Verificando seu acesso fiscal…</main>;
   if (!user) return <Navigate to={params.get('secao') === 'manual' ? `${FISCAL_LOGIN_PATH}?secao=manual` : FISCAL_LOGIN_PATH} replace />;
-  if (!permission) return <main className="aff-access-state">
+  if (!permission) return <main className="aff-access-state fiscal-access-state">
+    <img src={accessArt} alt="" width="66" height="66" />
     <h1>Acesso fiscal restrito</h1><p role="alert">{message}</p>
     <AffiliateAccountChoice email={user.email} onRetry={() => setAttempt(value => value + 1)} />
   </main>;

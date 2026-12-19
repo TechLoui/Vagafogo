@@ -4,7 +4,7 @@ import { useRef } from 'react';
 const steps = [
   ['Identifique a venda', 'Em Emissão manual, escolha produtos de balcão, brunch ou trilha. Busque o item no catálogo e ajuste a quantidade e o valor para o que foi cobrado.'],
   ['Preencha os dados fiscais', 'Informe a referência da venda, o cliente e os campos exibidos pelo modelo. Para pagamentos eletrônicos, use a instituição e a autorização do comprovante.'],
-  ['Revise e confirme', 'Confira o tipo de nota, o ambiente, os itens e o total. Em produção, o administrador revisa e confirma a emissão oficial.'],
+  ['Revise e confirme', 'Confira o tipo de nota, o ambiente, os itens e o total. Em produção, quem tem perfil de administrador fiscal pode confirmar a emissão oficial.'],
   ['Acompanhe e baixe', 'Em Acompanhamento, consulte o retorno do emissor. Com a nota autorizada, baixe PDF e XML. Para consultar outras NFS-e, abra Histórico de serviços.'],
 ];
 const faq = [
@@ -33,7 +33,7 @@ export function FiscalManual() {
       <article className="fiscal-box"><h2>Da venda ao documento fiscal</h2><ol className="fiscal-steps">{steps.map(([title, detail], i) => <li key={title}><span aria-hidden="true">{i + 1}</span><div><strong>{title}</strong><p>{detail}</p></div></li>)}</ol></article>
       <article className="fiscal-box fiscal-manual-roles"><h2>Quem faz o quê</h2>
         <div><FaFileAlt aria-hidden="true" /><div><h3>Contador</h3><p>Consulta notas e documentos, atualiza o cadastro fiscal e prepara rascunhos para revisão.</p></div></div>
-        <div><FaShieldAlt aria-hidden="true" /><div><h3>Administrador</h3><p>Gerencia os acessos e confirma o envio oficial das notas preparadas.</p></div></div>
+        <div><FaShieldAlt aria-hidden="true" /><div><h3>Administrador fiscal</h3><p>Organiza a equipe fiscal, revisa rascunhos e confirma a emissão de notas oficiais.</p></div></div>
         <p className="fiscal-notice">Use homologação para treinar. Os testes ficam separados da emissão oficial.</p>
       </article>
     </div>

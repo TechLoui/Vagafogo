@@ -248,7 +248,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
         {etapa > 1 && <button type="button" disabled={busy || savingDraft} onClick={() => { setEtapa(e => e - 1); setErro(''); setPrevia(null); }}><FaArrowLeft /> Voltar</button>}
         {draftEnabled && <button type="button" disabled={busy || savingDraft || (!linhas.length && !valorServico && !referenciaVenda)} onClick={() => void saveDraft()}>{savingDraft ? 'Salvando…' : 'Salvar rascunho'}</button>}
         {etapa < 3 ? <button className="fiscal-primary" disabled={busy || savingDraft} type="submit">{busy ? 'Preparando…' : etapa === 1 ? 'Continuar' : 'Revisar nota'} <FaArrowRight /></button>
-          : ambiente === 'producao' && !podeEmitirOficial ? <small>Um administrador confirma a emissão oficial.</small>
+          : ambiente === 'producao' && !podeEmitirOficial ? <small>Um administrador fiscal confirma a emissão oficial.</small>
           : <button className="fiscal-primary" disabled={busy || savingDraft} type="button" onClick={() => void emitir()}><FaFileInvoice /> {busy ? 'Enviando…' : ambiente === 'producao' ? 'Emitir nota oficial' : 'Enviar teste'}</button>}
       </div></div>
     </form>

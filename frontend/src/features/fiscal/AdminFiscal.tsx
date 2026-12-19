@@ -4,7 +4,7 @@ import { FiscalBalcao, FiscalRegras } from './FiscalBalcao';
 import { FiscalAcompanhamento } from './FiscalAcompanhamento';
 import { FiscalPortalLayout, type FiscalSection } from './FiscalPortalLayout';
 import type { FiscalProfile } from './fiscalProfiles';
-import { requestFiscal as request } from './fiscalApi';
+import { requestFiscal as request, type FiscalRole } from './fiscalApi';
 import { FiscalRascunhos, type Draft } from './FiscalRascunhos';
 import { FiscalEquipe } from './FiscalEquipe';
 import { FiscalManual } from './FiscalManual';
@@ -16,7 +16,7 @@ type Nota = { nota_id: number; status: string; nfse_numero?: string; tomador_raz
 type Prontidao = { pronto: boolean; itens: { id: string; estado: string; titulo: string; detalhe: string }[] };
 type Certificado = { definido: boolean; validade: string | null; dias_restantes: number | null; status: string; cnpj?: string; razao_social?: string };
 const money = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-export default function AdminFiscal({ role = 'admin', expanded = false, onSignOut }: { role?: 'admin' | 'contador'; expanded?: boolean; onSignOut?: () => Promise<void> }) {
+export default function AdminFiscal({ role = 'admin', expanded = false, onSignOut }: { role?: FiscalRole; expanded?: boolean; onSignOut?: () => Promise<void> }) {
   const [config, setConfig] = useState<{ configurado: boolean; ambiente: string } | null>(null);
   const [saldo, setSaldo] = useState<number | null>(null);
   const [ready, setReady] = useState<Prontidao | null>(null);
@@ -110,10 +110,10 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
   }
   return <FiscalPortalLayout section={section} pending={pending.length} loading={loading} role={role} expanded={expanded} onSection={navigate} onRefresh={() => setReload(v => v + 1)} onNewSale={openSale} onSignOut={onSignOut}>
     {section === 'configuracao' && <div className="fiscal-company"><span><FaShieldAlt />{certificado?.razao_social || 'Fazenda Vagafogo'}{certificado?.cnpj && <small>CNPJ {certificado.cnpj}</small>}</span><small>{updatedAt ? `Consulta às ${updatedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : loading ? 'Consultando emissor…' : 'Consulta indisponível'}</small></div>}
-    {section === 'balcao' && <FiscalBalcao key={draft?.id || 'new'} perfilInicial={saleProfile} draft={draft} draftEnabled={expanded} podeEmitirOficial={role === 'admin'} request={request} regras={() => setSection('configuracao')} acompanhar={() => { setSection('acompanhamento'); setReload(value => value + 1); }} saldo={saldo} />}
+    {section === 'balcao' && <FiscalBalcao key={draft?.id || 'new'} perfilInicial={saleProfile} draft={draft} draftEnabled={expanded} podeEmitirOficial={role !== 'contador'} request={request} regras={() => setSection('configuracao')} acompanhar={() => { setSection('acompanhamento'); setReload(value => value + 1); }} saldo={saldo} />}
     {section === 'acompanhamento' && <FiscalAcompanhamento request={request} />}
     {section === 'rascunhos' && expanded && <FiscalRascunhos request={request} onNew={() => openSale()} onOpen={selected => { setDraft(selected); setSection('balcao'); }} />}
-    {section === 'acessos' && expanded && role === 'admin' && <FiscalEquipe request={request} />}
+    {section === 'acessos' && expanded && role !== 'contador' && <FiscalEquipe request={request} canManageAdmins={role === 'admin'} />}
     {error && <p role="alert" className="fiscal-alert">{error}</p>}
     {loading ? <p role="status">Consultando integração fiscal…</p> : config && <>
       {(section === 'resumo' || section === 'configuracao') && <div className="fiscal-cards"><article><FaShieldAlt className="fiscal-card-icon" /><span>Conexão com o emissor</span><strong>{!config.configurado ? 'Aguardando configuração' : saldo !== null ? 'Conexão verificada' : 'Verificação indisponível'}</strong><small>{config.configurado ? (config.ambiente === 'teste' ? 'Teste · sem valor fiscal' : 'Ambiente de produção') : 'Credencial pendente no servidor'}</small></article><article><FaCheckCircle className="fiscal-card-icon" /><span>Certificado A1</span><strong>{certificado ? (certificado.definido ? certificado.status === 'vencido' ? 'Vencido' : certificado.status === 'atencao' ? 'Próximo do vencimento' : 'Ativo' : 'Aguardando envio') : config.ambiente === 'teste' ? 'Dispensado no teste' : 'Não consultado'}</strong>{certificado?.validade && <small>Validade: {Number.isNaN(Date.parse(certificado.validade)) ? certificado.validade : new Date(certificado.validade).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}{certificado.dias_restantes !== null ? ` · ${certificado.dias_restantes} dias restantes` : ''}</small>}<a href="https://notas.dev/app/certificado" target="_blank" rel="noopener noreferrer">Gerenciar certificado</a></article><article><FaCoins className="fiscal-card-icon" /><span>Créditos disponíveis</span><strong className="fiscal-credit-value">{saldo ?? '—'}<small>{saldo !== null ? 'notas' : ''}</small></strong><small>{saldo === 0 ? 'Recarregue antes da próxima emissão' : 'Saldo consultado no Notas Dev'}</small><a href="https://notas.dev/app/pagamentos" target="_blank" rel="noopener noreferrer">Gerenciar créditos</a></article></div>}
@@ -129,7 +129,7 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
         {ready && <div className="fiscal-progress" role="progressbar" aria-label="Preparação fiscal" aria-valuemin={0} aria-valuemax={ready.itens.length || 1} aria-valuenow={complete}>
           <span style={{ width: `${ready.itens.length ? complete / ready.itens.length * 100 : 0}%` }} />
         </div>}
-        <p>{ready ? (ready.pronto ? 'O checklist do emissor está completo.' : `${pending.length} pendências no emissor.`) : 'Consulte a configuração fiscal para ver a situação do emissor.'}</p>
+        <p>{ready ? (ready.pronto ? 'O checklist do emissor está completo.' : `${pending.length} ${pending.length === 1 ? 'pendência' : 'pendências'} no emissor.`) : 'Consulte a configuração fiscal para ver a situação do emissor.'}</p>
         <div className="fiscal-next-items">{pending.slice(0, 2).map(item => (
           <a href={`https://notas.dev/app/${item.id === 'creditos' ? 'pagamentos' : item.id === 'certificado' ? 'certificado' : 'configuracoes'}`} key={item.id} target="_blank" rel="noopener noreferrer">
             <span><FaClock aria-hidden="true" />{item.titulo}</span><FaArrowRight aria-hidden="true" />

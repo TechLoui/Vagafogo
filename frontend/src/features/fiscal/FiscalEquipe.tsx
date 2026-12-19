@@ -2,14 +2,18 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { FaUserPlus } from 'react-icons/fa';
 import type { FiscalRequest } from './FiscalBalcao';
 
-type Access = { uid: string; email: string; ativo: boolean };
+type TeamRole = 'admin_fiscal' | 'contador';
+type Access = { uid: string; email: string; ativo: boolean; role: TeamRole };
+const label = { admin_fiscal: 'Administrador fiscal', contador: 'Contador' };
 
-export function FiscalEquipe({ request }: { request: FiscalRequest }) {
+export function FiscalEquipe({ request, canManageAdmins }: { request: FiscalRequest; canManageAdmins: boolean }) {
   const [items, setItems] = useState<Access[] | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState('');
+  const [change, setChange] = useState<{ uid: string; role: TeamRole }>();
+  const [role, setRole] = useState<TeamRole>('contador');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
@@ -23,7 +27,7 @@ export function FiscalEquipe({ request }: { request: FiscalRequest }) {
   async function grant(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
-      const response = await request('acessos', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, senha: password || undefined }) });
+      const response = await request('acessos', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, senha: password || undefined, role }) });
       const access = await response.json() as Access & { criado: boolean; verificacaoPendente: boolean };
       setItems(previous => [...(previous ?? []).filter(item => item.uid !== access.uid), access]);
       setEmail(''); setPassword('');
@@ -40,13 +44,24 @@ export function FiscalEquipe({ request }: { request: FiscalRequest }) {
     } catch (error) { setError((error as Error).message); }
     finally { setBusy(false); setConfirm(''); }
   }
+  async function saveRole(uid: string, nextRole: TeamRole) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await request(`acessos/${uid}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ role: nextRole }) });
+      setItems(previous => previous?.map(item => item.uid === uid ? { ...item, role: nextRole } : item) ?? null);
+      setNotice(`Perfil atualizado para ${label[nextRole]}.`);
+      setChange(undefined);
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
   return <>
     <section className="fiscal-box fiscal-rule-box" aria-labelledby="fiscal-access-title">
-      <h2 id="fiscal-access-title">Conceder acesso ao contador</h2>
-      <p>O contador pode consultar notas, baixar documentos, atualizar regras e preparar rascunhos. A confirmação de notas oficiais é feita por um administrador.</p>
+      <h2 id="fiscal-access-title">Conceder acesso fiscal</h2>
+      <p>O contador consulta documentos, revisa as regras e prepara rascunhos. O administrador fiscal também pode emitir notas oficiais e gerenciar os acessos de contadores.</p>
       <form onSubmit={grant} className="fiscal-form-grid" aria-busy={busy}>
         <label>E-mail da conta<input required type="email" autoComplete="off" maxLength={254} value={email} onChange={event => setEmail(event.target.value)} /></label>
-        <label>Senha inicial, para conta nova<input type="password" minLength={8} maxLength={128} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
+        <label>Senha da conta nova<input type="password" minLength={8} maxLength={128} autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
+        {canManageAdmins && <label>Perfil fiscal<select value={role} onChange={event => setRole(event.target.value as TeamRole)}><option value="contador">Contador</option><option value="admin_fiscal">Administrador fiscal</option></select></label>}
         <button type="submit" className="fiscal-primary" disabled={busy}><FaUserPlus aria-hidden="true" /> Conceder acesso fiscal</button>
       </form>
       {notice && <p role="status" className="fiscal-success">{notice}</p>}
@@ -56,12 +71,19 @@ export function FiscalEquipe({ request }: { request: FiscalRequest }) {
       <h2 id="fiscal-accounts-title">Contas da equipe fiscal</h2>
       {items === null && !error && <p role="status">Consultando acessos…</p>}
       {items?.length === 0 && <p>Nenhuma conta fiscal cadastrada.</p>}
-      <div className="fiscal-operation-list">{items?.map(item => <article key={item.uid} className="fiscal-operation fiscal-draft-row">
-        <div><strong>{item.email}</strong><small>Contador</small></div><div><small>{item.ativo ? 'Ativo' : 'Revogado'}</small></div>
-        {item.ativo && <div className="fiscal-draft-actions">{confirm === item.uid ? <>
+      <div className="fiscal-operation-list">{items?.map(item => <article key={item.uid} aria-label={item.email} className="fiscal-operation fiscal-draft-row">
+        <div><strong>{item.email}</strong><small>{label[item.role]}</small></div><div><small>{item.ativo ? 'Ativo' : 'Revogado'}</small></div>
+        {item.ativo && (canManageAdmins || item.role === 'contador') && <div className="fiscal-draft-actions">{confirm === item.uid ? <>
           <button type="button" onClick={() => void revoke(item.uid)} disabled={busy}>Confirmar revogação</button>
           <button type="button" onClick={() => setConfirm('')} disabled={busy}>Cancelar</button>
-        </> : <button type="button" onClick={() => setConfirm(item.uid)} disabled={busy}>Revogar acesso</button>}</div>}
+        </> : change?.uid === item.uid ? <>
+          <label>Novo perfil<select value={change.role} onChange={event => setChange({ uid: item.uid, role: event.target.value as TeamRole })}><option value="contador">Contador</option><option value="admin_fiscal">Administrador fiscal</option></select></label>
+          <button type="button" onClick={() => void saveRole(item.uid, change.role)} disabled={busy || change.role === item.role}>Confirmar perfil</button>
+          <button type="button" onClick={() => setChange(undefined)} disabled={busy}>Cancelar</button>
+        </> : <>
+          {canManageAdmins && <button type="button" onClick={() => { setConfirm(''); setChange({ uid: item.uid, role: item.role }); }} disabled={busy}>Alterar perfil</button>}
+          <button type="button" onClick={() => { setChange(undefined); setConfirm(item.uid); }} disabled={busy}>Revogar acesso</button>
+        </>}</div>}
       </article>)}</div>
     </section>
   </>;

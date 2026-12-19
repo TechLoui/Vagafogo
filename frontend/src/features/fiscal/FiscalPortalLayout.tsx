@@ -1,18 +1,26 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { FaArrowLeft, FaArrowRight, FaFileInvoice, FaHistory, FaHome, FaLifeRing, FaListAlt, FaLock, FaPen, FaSignOutAlt, FaSlidersH, FaSyncAlt, FaUsers } from 'react-icons/fa';
+import { FaArrowLeft, FaArrowRight, FaChevronDown, FaSignOutAlt, FaSyncAlt } from 'react-icons/fa';
 import logo from '../../assets/home-icons/vagafogo-horizontal-black-v1.png';
-import hero from '../../assets/hero/hero-2-800.webp';
+import hero from '../../assets/fiscal/banner-painel.webp';
+import food from '../../assets/gallery-curated/paes-e-acompanhamentos-640.webp';
+import windowPhoto from '../../assets/gallery-curated/ambiente-e-janela-640.webp';
+import forest from '../../assets/trilhaecologica/trilhaecologica-1.jpg';
+import coffee from '../../assets/gallery-curated/cafe-a-mesa-640.webp';
+import leaves from '../../assets/gallery-curated/folhas-em-detalhe-640.webp';
+import table from '../../assets/gallery-curated/mesa-junto-a-janela-640.webp';
 import { fiscalProfiles, type FiscalProfile } from './fiscalProfiles';
+import { accessArt, draftArt, historyArt, issueArt, manualArt, overviewArt, settingsArt, trackingArt } from './fiscalArtwork';
+import type { FiscalRole } from './fiscalApi';
 
 const pages = [
-  { id: 'resumo', label: 'Visão geral', icon: FaHome },
-  { id: 'balcao', label: 'Emissão manual', icon: FaFileInvoice },
-  { id: 'rascunhos', label: 'Rascunhos', icon: FaPen },
-  { id: 'acompanhamento', label: 'Acompanhamento', icon: FaListAlt },
-  { id: 'historico', label: 'Histórico de serviços', icon: FaHistory },
-  { id: 'configuracao', label: 'Configuração fiscal', icon: FaSlidersH },
-  { id: 'ajuda', label: 'Rotina e ajuda', icon: FaLifeRing },
-  { id: 'acessos', label: 'Acessos da equipe', icon: FaUsers },
+  { id: 'resumo', label: 'Visão geral', icon: overviewArt, photo: hero, description: 'Emita notas de balcão e acompanhe a situação fiscal da Vagafogo.' },
+  { id: 'balcao', label: 'Emissão manual', icon: issueArt, photo: food, description: 'Prepare a nota em três etapas, dos itens à revisão.' },
+  { id: 'rascunhos', label: 'Rascunhos', icon: draftArt, photo: windowPhoto, description: 'Retome uma venda salva ou deixe o preparo para outro membro da equipe.' },
+  { id: 'acompanhamento', label: 'Acompanhamento', icon: trackingArt, photo: forest, description: 'Confira as autorizações, consulte rejeições e baixe PDF e XML.' },
+  { id: 'historico', label: 'Histórico de serviços', icon: historyArt, photo: coffee, description: 'Consulte as notas de serviço e exporte os resultados.' },
+  { id: 'configuracao', label: 'Configuração fiscal', icon: settingsArt, photo: leaves, description: 'Confira o emitente, as regras fiscais e o catálogo do balcão.' },
+  { id: 'ajuda', label: 'Manual fiscal', icon: manualArt, photo: forest, description: 'Consulte o passo a passo para o balcão e a contabilidade.' },
+  { id: 'acessos', label: 'Acessos da equipe', icon: accessArt, photo: table, description: 'Gerencie as contas autorizadas a usar a área fiscal.' },
 ] as const;
 
 export type FiscalSection = (typeof pages)[number]['id'];
@@ -22,7 +30,7 @@ type PortalProps = {
   children: ReactNode;
   pending: number;
   loading: boolean;
-  role: 'admin' | 'contador';
+  role: FiscalRole;
   expanded: boolean;
   onSection: (section: FiscalSection) => void;
   onRefresh: () => void;
@@ -31,14 +39,17 @@ type PortalProps = {
 };
 
 export function FiscalPortalLayout({ section, children, pending, loading, role, expanded, onSection, onRefresh, onNewSale, onSignOut }: PortalProps) {
-  const activePage = pages.find(page => page.id === section);
-  const visiblePages = pages.filter(page => (page.id !== 'acessos' || (expanded && role === 'admin')) && (page.id !== 'rascunhos' || expanded));
+  const activePage = pages.find(page => page.id === section) ?? pages[0];
+  const visiblePages = pages.filter(page => (page.id !== 'acessos' || (expanded && role !== 'contador')) && (page.id !== 'rascunhos' || expanded));
   const main = useRef<HTMLElement>(null);
+  const profileMenu = useRef<HTMLDetailsElement>(null);
   const previousSection = useRef(section);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     if (section !== previousSection.current && main.current) {
+      setMenuOpen(false);
       main.current.focus({ preventScroll: true });
       window.scrollTo({ top: 0, behavior: 'instant' });
     }
@@ -58,25 +69,45 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
         <div className="fiscal-portal-header-inner">
           <button type="button" className="fiscal-portal-brand" onClick={() => onSection('resumo')} aria-label="Vagafogo, visão geral fiscal">
             <img src={logo} alt="Vagafogo" />
-            <span>Gestão fiscal</span>
+            <span>Painel fiscal</span>
           </button>
-          <div className="fiscal-portal-header-links">
-            <span className="fiscal-portal-private"><FaLock aria-hidden="true" /> {role === 'contador' ? 'Conta fiscal' : 'Área da equipe'}</span>
-            {role === 'admin' && <a href="/admin"><FaArrowLeft aria-hidden="true" /> Administração</a>}
-            {onSignOut && <button type="button" disabled={signingOut} onClick={() => void leave()}><FaSignOutAlt aria-hidden="true" /> Sair</button>}
-          </div>
+          <details className="fiscal-profile" ref={profileMenu} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+          }} onKeyDown={event => {
+            if (event.key === 'Escape' && event.currentTarget.open) {
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }
+          }}>
+            <summary aria-label="Menu do perfil fiscal">
+              <span className="fiscal-profile-avatar"><img src={accessArt} alt="" width="31" height="31" /></span>
+              <strong>{role === 'contador' ? 'Contabilidade' : role === 'admin_fiscal' ? 'Administrador fiscal' : 'Administrador'}</strong>
+              <FaChevronDown aria-hidden="true" />
+            </summary>
+            <div className="fiscal-profile-dropdown">
+              {role === 'admin' && <a href="/admin"><FaArrowLeft aria-hidden="true" /> Administração de reservas</a>}
+              <button type="button" onClick={() => { if (profileMenu.current) profileMenu.current.open = false; onSection('ajuda'); }}><img src={manualArt} alt="" width="24" height="24" /> Manual fiscal</button>
+              {onSignOut && <button type="button" disabled={signingOut} onClick={() => void leave()}><FaSignOutAlt aria-hidden="true" /> {signingOut ? 'Saindo…' : 'Sair da conta'}</button>}
+            </div>
+          </details>
         </div>
       </header>
       <div className="fiscal-portal-layout">
-        <nav className="fiscal-portal-nav" aria-label="Seções do painel fiscal">
-          {visiblePages.map(({ id, label, icon: Icon }) => (
-            <button key={id} type="button" aria-current={section === id ? 'page' : undefined} onClick={() => onSection(id)}>
-              <Icon aria-hidden="true" />
-              <span>{label}</span>
-              {id === 'configuracao' && pending > 0 && <small aria-label={`${pending} pendências`}>{pending}</small>}
-            </button>
-          ))}
-        </nav>
+        <aside className="fiscal-portal-menu">
+          <button type="button" className="fiscal-menu-toggle" aria-controls="fiscal-portal-nav" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>
+            <img src={activePage.icon} alt="" width="36" height="36" />
+            <strong>{activePage.label}</strong><span>Seções</span><FaChevronDown aria-hidden="true" />
+          </button>
+          <nav className="fiscal-portal-nav" id="fiscal-portal-nav" aria-label="Seções do painel fiscal" data-open={menuOpen}>
+            {visiblePages.map(({ id, label, icon }) => (
+              <button key={id} type="button" aria-current={section === id ? 'page' : undefined} onClick={() => { setMenuOpen(false); onSection(id); }}>
+                <img src={icon} alt="" width="34" height="34" />
+                <span>{label}</span>
+                {id === 'configuracao' && pending > 0 && <small aria-label={`${pending} ${pending === 1 ? 'pendência' : 'pendências'}`}>{pending}</small>}
+              </button>
+            ))}
+          </nav>
+        </aside>
         <main className="fiscal-portal-main" id="conteudo-fiscal" tabIndex={-1} ref={main}>
           {signOutError && <p role="alert" className="fiscal-alert">{signOutError}</p>}
           {section === 'resumo' ? <>
@@ -84,7 +115,7 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
               <img className="fiscal-portal-hero-photo" src={hero} alt="" fetchPriority="high" />
               <div className="fiscal-portal-hero-body">
                 <h1>Notas fiscais</h1>
-                <p>Emita notas de balcão, acompanhe as autorizações e baixe seus documentos.</p>
+                <p>{activePage.description}</p>
                 <button type="button" className="fiscal-primary" onClick={() => onNewSale()}>Nova nota de balcão <FaArrowRight aria-hidden="true" /></button>
               </div>
             </div>
@@ -93,9 +124,11 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
               <div className="fiscal-portal-sales-grid">
                 {fiscalProfiles.map(({ id, title, description, icon, photo }) => (
                   <button key={id} type="button" className="fiscal-portal-sale" onClick={() => onNewSale(id)}>
-                    <img className="fiscal-portal-sale-photo" src={photo} alt="" decoding="async" />
+                    <span className="fiscal-portal-sale-visual">
+                      <img className="fiscal-portal-sale-photo" src={photo} alt="" decoding="async" />
+                      <img src={icon} className="fiscal-portal-sale-icon" alt="" width="68" height="68" />
+                    </span>
                     <span className="fiscal-portal-sale-body">
-                      <img src={icon} className="fiscal-portal-sale-icon" alt="" width="54" height="54" />
                       <span><strong>{title}</strong><small>{description}</small></span>
                       <FaArrowRight aria-hidden="true" />
                     </span>
@@ -104,8 +137,12 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
               </div>
             </section>
           </> : (
-            <header className="fiscal-portal-page-heading">
-              <h1>{activePage?.label}</h1>
+            <header className="fiscal-portal-page-heading" key={section}>
+              <img className="fiscal-page-heading-photo" src={activePage.photo} alt="" decoding="async" />
+              <div className="fiscal-page-heading-title">
+                <img src={activePage.icon} alt="" width="64" height="64" />
+                <div><h1>{activePage.label}</h1><p>{activePage.description}</p></div>
+              </div>
               {(section === 'historico' || section === 'configuracao') && (
                 <button type="button" onClick={onRefresh} disabled={loading}><FaSyncAlt className={loading ? 'fiscal-spin' : ''} aria-hidden="true" /> Atualizar</button>
               )}
