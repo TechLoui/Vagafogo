@@ -1,8 +1,8 @@
 import { randomUUID } from 'crypto';
 import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { digits, documentoValido, FiscalError, montarDocumento, safeId, str, validarEndereco, type Preferencias } from './fiscalDocument';
+import { digits, FiscalError, montarDocumento, safeId, str, validarEndereco, type Preferencias } from './fiscalDocument';
 import { configFiscal, configRef, dbFiscal, lerConfig, operacaoPublica, operacoesDaReserva, processarOperacaoFiscal, prontidaoDocumento } from './fiscalWorkflow';
-import { centavosDaReserva, consultarAsaasFiscal, pagamentoDaReserva, verificarPagamentoReserva } from './fiscalReservaPagamento';
+import { centavosDaReserva, mensagemAsaasAnterior, obterVinculoReserva, pagamentoDaReserva, verificarPagamentoReserva } from './fiscalReservaPagamento';
 import { chaveComposicaoFiscal, motivoComposicao, resolverParcelasReserva } from './fiscalReservaComposicao';
 
 const FILA = '_fiscal_reservas';
@@ -40,7 +40,7 @@ export function competenciaNfseReserva(competencia: unknown, agora = new Date())
   return competencia;
 }
 
-async function prepararDocumentos(trabalho: Trabalho, reserva: Record<string, any>, billingType: string, parcelas: Parcelas, config: Preferencias) {
+async function prepararDocumentos(trabalho: Trabalho, reserva: Record<string, any>, pago: Awaited<ReturnType<typeof verificarPagamentoReserva>>, parcelas: Parcelas, config: Preferencias) {
   const comprador = { nome: str(reserva.nome, 200), documento: digits(reserva.cpf || reserva.cnpj) };
   if (!comprador.nome || !comprador.documento) throw new FiscalError('Confira o nome e o CPF/CNPJ do titular da reserva.');
   const base = { ambiente: 'producao', ...comprador };
@@ -48,20 +48,11 @@ async function prepararDocumentos(trabalho: Trabalho, reserva: Record<string, an
   if (parcelas.trilha) documentos.push(montarDocumento({ ...base, modelo: 'nfse', centavos: parcelas.trilha,
     descricao: 'Visitação à Trilha Vagafogo', competencia: competenciaNfseReserva(trabalho.revisao?.competencia ?? reserva.data.slice(0, 7)) }, config));
   if (parcelas.brunch) {
-    const pagamento = formas[billingType as keyof typeof formas];
+    const pagamento = formas[pago.billingType as keyof typeof formas];
     if (!pagamento) throw new FiscalError('Confira a forma de pagamento usada no brunch.');
     const modelo = comprador.documento.length === 14 ? 'nfe' : 'nfce';
-    let vinculo = trabalho.revisao?.vinculo;
-    if (pagamento !== 'boleto' && !vinculo) {
-      const info = await consultarAsaasFiscal(`payments/${trabalho.pagamentoId}/billingInfo`);
-      const meios = pagamento === 'pix' ? info.pix : info.creditCard;
-      const cnpj = digits(meios?.cnpjCredenciadora || meios?.acquirerCnpj);
-      const autorizacao = str(pagamento === 'pix' ? meios?.endToEndIdentifier : meios?.authorizationCode, 33);
-      if (cnpj.length !== 14 || !documentoValido(cnpj) || !/^[A-Za-z0-9_-]{1,32}$/.test(autorizacao) || /^\d{13,19}$/.test(autorizacao)) {
-        throw new PendenciaReserva('vinculo', 'O Asaas confirmou o pagamento, mas não retornou os dados do comprovante exigidos para a nota do brunch.');
-      }
-      vinculo = { cnpj, autorizacao };
-    }
+    const vinculo = pagamento === 'boleto' ? undefined : trabalho.revisao?.vinculo ?? await obterVinculoReserva(trabalho.pagamentoId, pago);
+    if (pagamento !== 'boleto' && !vinculo) throw new PendenciaReserva('vinculo', 'O Asaas confirmou o pagamento, mas não retornou os dados do comprovante exigidos para a nota do brunch.');
     let endereco = trabalho.revisao?.endereco || reserva.enderecoFiscal;
     if (modelo === 'nfe' || parcelas.brunch >= 1000000) {
       try { endereco = validarEndereco(endereco ?? {}); }
@@ -118,9 +109,9 @@ export async function prepararReserva(id: string) {
     const job = (await tx.get(ref)).data() as Trabalho | undefined;
     const agora = Date.now();
     const agendadaSemEnvio = job?.estado === 'programada' && !job.lease;
-    const rateioAntigo = job?.estado === 'pendencia' && job.motivo === motivoRateioAntigo && !job.lease;
-    if (!job || job.operacoes?.length || (!agendadaSemEnvio && !rateioAntigo && (job.proxima === undefined || job.proxima > agora))) return;
-    tx.update(ref, { lease, proxima: agora + LEASE, ...(agendadaSemEnvio || rateioAntigo ? { estado: 'aguardando', motivo: FieldValue.delete() } : {}) });
+    const reavaliar = !job?.lease && (job?.motivo === motivoRateioAntigo || job?.motivo === mensagemAsaasAnterior);
+    if (!job || job.operacoes?.length || (!agendadaSemEnvio && !reavaliar && (job.proxima === undefined || job.proxima > agora))) return;
+    tx.update(ref, { lease, proxima: agora + LEASE, ...(agendadaSemEnvio || reavaliar ? { estado: 'aguardando', motivo: FieldValue.delete() } : {}) });
     return job;
   });
   if (!trabalho) return;
@@ -143,7 +134,7 @@ export async function prepararReserva(id: string) {
       ? (await db.collection('_fiscal_reserva_composicoes').doc(id).get()).data() : undefined;
     parcelas = await resolverParcelasReserva(db, reserva, pago.centavos, composicao?.chave === chave ? composicao?.parcelas : undefined);
     const config = await configFiscal();
-    const docs = await prepararDocumentos(trabalho, reserva, pago.billingType, parcelas, config);
+    const docs = await prepararDocumentos(trabalho, reserva, pago, parcelas, config);
     const operacoes = operacoesDaReserva(db, id, docs, config, { id: trabalho.pagamentoId, centavos: centavosDaReserva(reserva.valor) });
     const ids = await db.runTransaction(async tx => {
       if ((await tx.get(ref)).get('lease') !== lease) return;
@@ -241,7 +232,7 @@ export function iniciarFiscalReservas() {
           const [pendentes, programadas, rateiosAntigos] = await Promise.all([
             fila.where('proxima', '<=', Date.now()).orderBy('proxima').limit(8).get(),
             fila.where('estado', '==', 'programada').limit(8).get(),
-            fila.where('motivo', '==', motivoRateioAntigo).limit(8).get(),
+            fila.where('motivo', 'in', [motivoRateioAntigo, mensagemAsaasAnterior]).limit(8).get(),
           ]);
           const ids = new Set([...pendentes.docs, ...programadas.docs, ...rateiosAntigos.docs].map(job => job.id));
           for (const id of ids) await prepararReserva(id).catch(() => undefined);

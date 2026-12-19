@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { competenciaNfseReserva, prepararReserva } = require('../dist/services/fiscalReservas');
 const { perfisFiscaisReserva, ratearComposicao } = require('../dist/services/fiscalReservaComposicao');
-const { verificarPagamentoReserva } = require('../dist/services/fiscalReservaPagamento');
+const { obterVinculoReserva, verificarPagamentoReserva } = require('../dist/services/fiscalReservaPagamento');
 const fiscalWorkflow = require('../dist/services/fiscalWorkflow');
 const { operacoesDaReserva } = fiscalWorkflow;
 const firebaseAdmin = require('../dist/services/firebaseAdmin');
@@ -50,6 +50,23 @@ test('só aceita pagamento efetivo do mesmo pedido e valor sem estorno', async (
     if (previousKey === undefined) delete process.env.ASAAS_API_KEY;
     else process.env.ASAAS_API_KEY = previousKey;
   }
+});
+
+test('recupera o comprovante Pix pela transação vinculada quando a consulta de faturamento falha', async t => {
+  const antes = process.env.ASAAS_API_KEY;
+  process.env.ASAAS_API_KEY = 'fixture';
+  t.after(() => { if (antes === undefined) delete process.env.ASAAS_API_KEY; else process.env.ASAAS_API_KEY = antes; });
+  const endToEndIdentifier = 'E0000000000000000000000000000123';
+  let payment = 'pay_correto';
+  t.mock.method(global, 'fetch', async url => {
+    if (url.endsWith('/billingInfo')) return new Response(null, { status: 400 });
+    assert.ok(url.endsWith('/pix/transactions/pix_correto'));
+    return Response.json({ id: 'pix_correto', payment, status: 'DONE', value: 230, endToEndIdentifier });
+  });
+  const pago = { centavos: 23000, billingType: 'PIX', pixTransaction: 'pix_correto' };
+  assert.deepEqual(await obterVinculoReserva('pay_correto', pago), { cnpj: '19540550000121', autorizacao: endToEndIdentifier });
+  payment = 'pay_incorreto';
+  assert.equal(await obterVinculoReserva('pay_correto', pago), undefined);
 });
 
 test('repetições da cobrança e troca de modelo de produto mantêm uma referência por parcela', () => {
