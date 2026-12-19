@@ -7,6 +7,7 @@ const { lerCatalogoCPlug } = require('../dist/services/fiscalCatalogo');
 const { FieldValue } = require('firebase-admin/firestore');
 const firebaseAdmin = require('../dist/services/firebaseAdmin');
 const { criarPrevia, confirmarPrevia, processarOperacaoFiscal } = require('../dist/services/fiscalWorkflow');
+const { normalizarRascunho, conferirVersaoRascunho } = require('../dist/services/fiscalDrafts');
 
 test('rotas fiscais negam acesso sem autenticação, inclusive documentos', async () => {
   const app = express(); app.use('/crm/fiscal', fiscalRouter);
@@ -14,7 +15,7 @@ test('rotas fiscais negam acesso sem autenticação, inclusive documentos', asyn
   await new Promise(resolve => server.once('listening', resolve));
   try {
     for (const [method, path] of [
-      ...['status', 'notas', 'saldo', 'prontidao', 'notas/1/xml', 'emissao/catalogo', 'emissao/documentos/nfce/1/pdf'].map(path => ['GET', path]),
+      ...['status', 'acesso', 'acessos', 'rascunhos', 'notas', 'saldo', 'prontidao', 'notas/1/xml', 'emissao/catalogo', 'emissao/documentos/nfce/1/pdf'].map(path => ['GET', path]),
       ['POST','emissao/previa'], ['POST','emissao/confirmar'], ['PUT','emissao/configuracao'], ['PUT','emissao/catalogo'], ['POST','emissao/pedidos/manual-123/verificar'],
     ]) {
       const response = await fetch(`http://127.0.0.1:${server.address().port}/crm/fiscal/${path}`, { method });
@@ -28,6 +29,43 @@ const trib = { ncm: '21069090', cfop: '5101', csosn: '102', origem: '0', pis: '9
 const cfg = { trilha: { ...configInicial.trilha, aprovada: true }, brunch: { ...trib, aprovada: true } };
 const item = { ...trib, codigo: 'TESTE-1', descricao: 'Produto de teste', quantidade: 3, centavos: 1887 };
 const fonte = { modelo: 'nfce', ambiente: 'producao', pagamento: 'dinheiro', classificacaoConferida: true, itens: [item] };
+
+test('rascunho preserva somente dados operacionais e rejeita versão antiga', () => {
+  const base = { perfil: 'brunch', modelo: 'nfce', ambiente: 'producao', referenciaVenda: 'cx-42', pagamento: 'pix',
+    linhas: [{ ...item, quantidade: '3', preco: '18,87' }], nome: 'Cliente de teste', documento: 'cpf-fixture', vinculo: { autorizacao: 'autorizacao-fixture' } };
+  const saved = normalizarRascunho(base);
+  assert.equal(saved.centavos, 5661);
+  assert.equal(saved.dados.referenciaVenda, 'CX-42');
+  for (const field of ['nome', 'documento', 'vinculo']) assert.equal(saved.dados[field], undefined);
+  assert.throws(() => normalizarRascunho({ ...base, referenciaVenda: '4111-1111-1111-1111' }), /Remova números de cartão/);
+  assert.throws(() => conferirVersaoRascunho({ versao: 2 }, 1), /O rascunho mudou/);
+  assert.doesNotThrow(() => conferirVersaoRascunho({ versao: 2 }, 2));
+});
+
+test('contador autorizado consulta a área fiscal mas não gerencia acessos', async () => {
+  const before = { db: firebaseAdmin.obterFirestoreAdmin, auth: firebaseAdmin.obterAuthAdmin };
+  const email = 'contabilidade@example.test';
+  let active = true;
+  const app = express(); app.use('/crm/fiscal', fiscalRouter);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/crm/fiscal/`;
+  try {
+    firebaseAdmin.obterAuthAdmin = () => ({ verifyIdToken: async () => ({ uid: 'uid-fiscal', email, email_verified: true }) });
+    firebaseAdmin.obterFirestoreAdmin = () => ({ collection: name => ({ doc: uid => ({ get: async () => ({ data: () => {
+      assert.equal(name, '_fiscal_acessos'); assert.equal(uid, 'uid-fiscal');
+      return { active, email, verifyEmail: true };
+    } }) }) }) });
+    const headers = { Authorization: 'Bearer test-fiscal' };
+    assert.deepEqual(await (await fetch(url + 'acesso', { headers })).json(), { uid: 'uid-fiscal', role: 'contador' });
+    assert.equal((await fetch(url + 'acessos', { headers })).status, 403);
+    active = false;
+    assert.equal((await fetch(url + 'acesso', { headers })).status, 403);
+  } finally {
+    firebaseAdmin.obterAuthAdmin = before.auth; firebaseAdmin.obterFirestoreAdmin = before.db;
+    await new Promise(resolve => server.close(resolve));
+  }
+});
 test('NFC-e de balcão calcula valores em centavos e omite destinatário anônimo', () => {
   const nota = montarDocumento(fonte, cfg);
   assert.equal(nota.centavos, 5661);
@@ -147,6 +185,7 @@ test('duas confirmações da mesma venda geram um envio, e retorno incerto reusa
     const data = { modelo: 'nfse', ambiente: 'producao', nome: 'Cliente Teste', documento: '52998224725',
       centavos: 4000, descricao: 'Trilha do teste', referenciaVenda: 'CX-0042', vendaAvulsaConferida: true };
     const [a, b] = await Promise.all([criarPrevia(data, 'admin'), criarPrevia(data, 'admin')]);
+    await assert.rejects(() => confirmarPrevia(a.token, 'admin', false), /administrador precisa confirmar/);
     const [um, dois] = await Promise.allSettled([confirmarPrevia(a.token, 'admin'), confirmarPrevia(b.token, 'admin')]);
     assert.equal(um.status, 'fulfilled');
     assert.equal(dois.status, 'rejected');

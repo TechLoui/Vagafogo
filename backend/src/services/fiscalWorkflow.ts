@@ -3,6 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { obterFirestoreAdmin } from './firebaseAdmin';
 import { consultarNotasDev, seriesProducaoNotasDev } from './notasDev';
 import { Ambiente, configInicial, FiscalDoc, FiscalError, Modelo, montarDocumento, Preferencias, resource, safeId, str } from './fiscalDocument';
+import { conferirVersaoRascunho, fiscalDraftRef, lerReferenciaRascunho, type DraftLink } from './fiscalDrafts';
 
 const FILA = '_fiscal_operacoes';
 const CONFIG = '_fiscal_config';
@@ -81,6 +82,8 @@ export function operacaoPublica(snap: FirebaseFirestore.DocumentSnapshot) {
 
 export async function criarPrevia(raw: Record<string, unknown>, uid: string) {
   const db = dbFiscal(), config = await configFiscal();
+  const rascunho = lerReferenciaRascunho(raw.rascunho);
+  if (rascunho) conferirVersaoRascunho((await fiscalDraftRef(db, rascunho.id).get()).data(), rascunho.versao);
   if (raw.ambiente === 'producao' && raw.vendaAvulsaConferida !== true) {
     throw new FiscalError('Confirme que é uma venda de balcão ainda sem nota no Asaas, CPlug ou outro emissor.');
   }
@@ -100,24 +103,28 @@ export async function criarPrevia(raw: Record<string, unknown>, uid: string) {
   }
   const token = randomUUID();
   const expiraEm = new Date(Date.now() + 20 * 60_000);
-  await db.collection(RASCUNHOS).doc(token).create({ uid, doc, idVenda, refVenda, expiraEm, versao: frozenConfig(config) });
+  await db.collection(RASCUNHOS).doc(token).create({ uid, doc, idVenda, refVenda, expiraEm, versao: frozenConfig(config), ...(rascunho ? { rascunho } : {}) });
   return { token, modelo: doc.modelo, ambiente: doc.ambiente, centavos: doc.centavos,
     descricao: str(raw.descricao) || (Array.isArray(raw.itens) ? raw.itens.map(i => str(i?.descricao)).join(', ').slice(0, 180) : ''),
     ...(idVenda ? { referenciaVenda: refVenda } : {}) };
 }
 
-export async function confirmarPrevia(token: string, uid: string) {
+export async function confirmarPrevia(token: string, uid: string, podeEmitirOficial = true) {
   const db = dbFiscal(), prev = db.collection(RASCUNHOS).doc(token);
   return db.runTransaction(async tx => {
     const draft = (await tx.get(prev)).data();
     if (!draft || draft.uid !== uid || time(draft.expiraEm) <= Date.now()) throw new FiscalError('A revisão expirou. Refazer a prévia.', 409);
     if (draft.operacaoId) return draft.operacaoId as string;
     const doc = draft.doc as FiscalDoc;
+    if (doc.ambiente === 'producao' && !podeEmitirOficial) throw new FiscalError('Um administrador precisa confirmar a nota oficial.', 403);
     const c = lerConfig((await tx.get(configRef(db))).data());
     if (draft.versao !== frozenConfig(c)) throw new FiscalError('A configuração mudou. Revise a nota novamente.', 409);
     const ref = db.collection(FILA).doc(draft.idVenda || `manual-${token}`);
     const existing = (await tx.get(ref)).data() as Operacao | undefined;
     if (existing && !['falhou', 'rejeitada'].includes(existing.estado)) throw new FiscalError('Já existe uma operação fiscal para esta venda.', 409);
+    const rascunho = draft.rascunho as DraftLink | undefined;
+    const rascunhoRef = rascunho ? fiscalDraftRef(db, rascunho.id) : null;
+    if (rascunho && rascunhoRef) conferirVersaoRascunho((await tx.get(rascunhoRef)).data(), rascunho.versao);
     const now = Date.now();
     tx.set(ref, { doc, modelo: doc.modelo, ambiente: doc.ambiente, centavos: doc.centavos,
       estado: 'pronto', criadoEm: existing?.criadoEm || now, atualizadoEm: now, proxima: now, tentativas: 0,
@@ -126,6 +133,7 @@ export async function confirmarPrevia(token: string, uid: string) {
         notaId: existing.notaId || '', motivo: existing.motivo || '', atualizadoEm: existing.atualizadoEm,
       }].slice(-10) : existing?.rejeicoes || [] });
     tx.update(prev, { operacaoId: ref.id, doc: FieldValue.delete() });
+    if (rascunhoRef && doc.ambiente === 'producao') tx.delete(rascunhoRef);
     return ref.id;
   });
 }

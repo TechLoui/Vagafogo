@@ -1,10 +1,12 @@
 import type { Router, Request, Response } from 'express';
-import { obterIdentidadeAdminCrm } from '../middleware/crmAdminAuth';
+import { exigirAdminFiscal, FISCAL_ACCESS_COLLECTION, fiscalEmail, obterIdentidadeFiscal } from '../middleware/fiscalAuth';
+import { obterAuthAdmin } from '../services/firebaseAdmin';
 import { lerCatalogoCPlug } from '../services/fiscalCatalogo';
 import { FiscalError, lerPreferencias, safeId } from '../services/fiscalDocument';
 import { confirmarPrevia, configFiscal, configRef, criarPrevia, dbFiscal, lerConfig,
   listarOperacoes, processarOperacaoFiscal, verificarOperacao } from '../services/fiscalWorkflow';
 import { consultarNotasDev, seriesProducaoNotasDev } from '../services/notasDev';
+import { fiscalDraftRef, listarRascunhos, salvarRascunho, excluirRascunho } from '../services/fiscalDrafts';
 
 const wrap = (handler: (req: Request, res: Response) => Promise<unknown>) => async (req: Request, res: Response) => {
   try { await handler(req, res); }
@@ -18,11 +20,70 @@ const validaId = (raw: unknown) => {
   return raw;
 };
 export function montarRotasEmissaoFiscal(router: Router) {
+  router.get('/acessos', exigirAdminFiscal, wrap(async (_req, res) => {
+    const snapshot = await dbFiscal().collection(FISCAL_ACCESS_COLLECTION).limit(100).get();
+    res.json({ acessos: snapshot.docs.map(doc => ({ uid: doc.id, email: doc.get('email'), ativo: doc.get('active') === true })) });
+  }));
+  router.put('/acessos', exigirAdminFiscal, wrap(async (req, res) => {
+    const auth = obterAuthAdmin();
+    if (!auth) throw new FiscalError('Cadastro de acesso indisponível.', 503);
+    const email = fiscalEmail(req.body?.email);
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new FiscalError('Informe um e-mail válido.');
+    const db = dbFiscal();
+    let criado = false;
+    const account = await auth.getUserByEmail(email).catch(async error => {
+      if (error?.code !== 'auth/user-not-found') throw error;
+      const password = req.body?.senha;
+      if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+        throw new FiscalError('Para uma conta nova, informe uma senha inicial com 8 a 128 caracteres.');
+      }
+      try {
+        const user = await auth.createUser({ email, password });
+        criado = true;
+        return user;
+      } catch (error) {
+        if ((error as { code?: string }).code === 'auth/email-already-exists') throw new FiscalError('A conta foi cadastrada em outra sessão. Confira o e-mail e tente novamente.', 409);
+        throw error;
+      }
+    });
+    if (account.disabled) throw new FiscalError('Esta conta está desativada.', 409);
+    const ref = db.collection(FISCAL_ACCESS_COLLECTION).doc(account.uid);
+    const previous = (await ref.get()).data();
+    const verifyEmail = !criado && previous?.verifyEmail !== false;
+    await ref.set({ email, active: true, verifyEmail, changedBy: obterIdentidadeFiscal(res).uid, changedAt: Date.now() });
+    res.json({ uid: account.uid, email, ativo: true, criado, verificacaoPendente: verifyEmail && !account.emailVerified });
+  }));
+  router.delete('/acessos/:id', exigirAdminFiscal, wrap(async (req, res) => {
+    const ref = dbFiscal().collection(FISCAL_ACCESS_COLLECTION).doc(validaId(req.params.id));
+    const snapshot = await ref.get();
+    if (!snapshot.exists) throw new FiscalError('Acesso fiscal não encontrado.', 404);
+    await ref.update({ active: false, changedBy: obterIdentidadeFiscal(res).uid, changedAt: Date.now() });
+    res.sendStatus(204);
+  }));
+  router.get('/rascunhos', wrap(async (_req, res) => {
+    res.json({ rascunhos: await listarRascunhos(dbFiscal()) });
+  }));
+  router.get('/rascunhos/:id', wrap(async (req, res) => {
+    const doc = await fiscalDraftRef(dbFiscal(), validaId(req.params.id)).get();
+    if (!doc.exists) throw new FiscalError('Rascunho não encontrado.', 404);
+    const { dados, versao } = doc.data()!;
+    res.json({ id: doc.id, dados, versao });
+  }));
+  router.post('/rascunhos', wrap(async (req, res) => {
+    res.status(201).json(await salvarRascunho(dbFiscal(), obterIdentidadeFiscal(res).uid, req.body));
+  }));
+  router.put('/rascunhos/:id', wrap(async (req, res) => {
+    res.json(await salvarRascunho(dbFiscal(), obterIdentidadeFiscal(res).uid, req.body, validaId(req.params.id)));
+  }));
+  router.delete('/rascunhos/:id', wrap(async (req, res) => {
+    await excluirRascunho(dbFiscal(), validaId(req.params.id), Number(req.query.versao));
+    res.sendStatus(204);
+  }));
   router.get('/emissao/configuracao', wrap(async (_req, res) => {
     res.json({ config: await configFiscal() });
   }));
   router.put('/emissao/configuracao', wrap(async (req, res) => {
-    const db = dbFiscal(), uid = obterIdentidadeAdminCrm(res).uid;
+    const db = dbFiscal(), uid = obterIdentidadeFiscal(res).uid;
     const previous = await configFiscal();
     const input = req.body || {};
     const config = lerPreferencias(input);
@@ -42,7 +103,7 @@ export function montarRotasEmissaoFiscal(router: Router) {
   router.put('/emissao/catalogo', wrap(async (req, res) => {
     const itens = lerCatalogoCPlug(req.body?.csv);
     const atualizadoEm = Date.now();
-    await dbFiscal().collection('_fiscal_config').doc('catalogo').set({ itens, atualizadoEm, atualizadoPor: obterIdentidadeAdminCrm(res).uid });
+    await dbFiscal().collection('_fiscal_config').doc('catalogo').set({ itens, atualizadoEm, atualizadoPor: obterIdentidadeFiscal(res).uid });
     res.json({ total: itens.length, atualizadoEm });
   }));
   router.get('/emissao/emitente', wrap(async (_req, res) => {
@@ -59,12 +120,13 @@ export function montarRotasEmissaoFiscal(router: Router) {
     res.json(await listarOperacoes(antes));
   }));
   router.post('/emissao/previa', wrap(async (req, res) => {
-    res.status(201).json(await criarPrevia(req.body || {}, obterIdentidadeAdminCrm(res).uid));
+    res.status(201).json(await criarPrevia(req.body || {}, obterIdentidadeFiscal(res).uid));
   }));
   router.post('/emissao/confirmar', wrap(async (req, res) => {
     if (req.body?.confirmado !== true) throw new FiscalError('Confirme a revisão antes de enviar.');
     const token = validaId(req.body?.token);
-    const id = await confirmarPrevia(token, obterIdentidadeAdminCrm(res).uid);
+    const identity = obterIdentidadeFiscal(res);
+    const id = await confirmarPrevia(token, identity.uid, identity.role === 'admin');
     res.status(202).json({ id });
     void processarOperacaoFiscal(id).catch(() => undefined);
   }));

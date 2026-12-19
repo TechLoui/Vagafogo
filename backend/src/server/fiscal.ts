@@ -1,13 +1,18 @@
 import { Router } from "express";
-import { exigirAdminCrm } from "../middleware/crmAdminAuth";
+import { exigirAcessoFiscal, obterIdentidadeFiscal } from "../middleware/fiscalAuth";
 import { consultarNotasDev } from "../services/notasDev";
 import { montarRotasEmissaoFiscal } from "./fiscalEmissao";
 
 export const fiscalRouter = Router();
 fiscalRouter.use((_req, res, next) => { res.setHeader("Cache-Control", "no-store"); next(); });
-fiscalRouter.use(exigirAdminCrm);
+fiscalRouter.use(exigirAcessoFiscal);
 export { consultarNotasDev };
 montarRotasEmissaoFiscal(fiscalRouter);
+
+fiscalRouter.get('/acesso', (_req, res) => {
+  const { uid, role } = obterIdentidadeFiscal(res);
+  res.json({ uid, role });
+});
 
 fiscalRouter.get("/status", async (_req, res) => {
   const configurado = Boolean(process.env.NOTAS_DEV_API_KEY?.trim() && process.env.NOTAS_DEV_EMPRESA_ID?.trim());
