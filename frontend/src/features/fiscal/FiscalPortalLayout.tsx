@@ -3,25 +3,28 @@ import { FaArrowLeft, FaArrowRight, FaChevronDown, FaSignOutAlt, FaSyncAlt } fro
 import logo from '../../assets/home-icons/vagafogo-horizontal-black-v1.png';
 import hero from '../../assets/fiscal/banner-painel.webp';
 import food from '../../assets/gallery-curated/paes-e-acompanhamentos-640.webp';
+import counter from '../../assets/gallery-curated/queijos-e-sabores-640.webp';
 import windowPhoto from '../../assets/gallery-curated/ambiente-e-janela-640.webp';
 import forest from '../../assets/trilhaecologica/trilhaecologica-1.jpg';
+import trailPhoto from '../../assets/trilhaecologica/trilhaecologica-2.jpg';
 import coffee from '../../assets/gallery-curated/cafe-a-mesa-640.webp';
 import leaves from '../../assets/gallery-curated/folhas-em-detalhe-640.webp';
 import table from '../../assets/gallery-curated/mesa-junto-a-janela-640.webp';
+import manualTable from '../../assets/gallery-curated/mesa-vista-do-alto-640.webp';
 import { fiscalProfiles, type FiscalProfile } from './fiscalProfiles';
-import { accessArt, draftArt, historyArt, issueArt, manualArt, overviewArt, settingsArt, trackingArt } from './fiscalArtwork';
+import { accessArt, draftArt, historyArt, issueArt, manualArt, overviewArt, profileArt, registerArt, reservationsArt, settingsArt, trackingArt } from './fiscalArtwork';
 import type { FiscalRole } from './fiscalApi';
 
 const pages = [
   { id: 'resumo', label: 'Visão geral', icon: overviewArt, photo: hero, description: 'Emita notas de balcão e acompanhe a situação fiscal da Vagafogo.' },
   { id: 'balcao', label: 'Emissão manual', icon: issueArt, photo: food, description: 'Prepare a nota em três etapas, dos itens à revisão.' },
-  { id: 'caixa', label: 'Caixa misto', icon: issueArt, photo: food, description: 'Teste entradas e produtos no mesmo carrinho com um pagamento simulado.' },
+  { id: 'caixa', label: 'Caixa misto', icon: registerArt, photo: counter, description: 'Teste entradas e produtos no mesmo carrinho com um pagamento simulado.' },
   { id: 'rascunhos', label: 'Rascunhos', icon: draftArt, photo: windowPhoto, description: 'Retome uma venda salva ou deixe o preparo para outro membro da equipe.' },
   { id: 'acompanhamento', label: 'Acompanhamento', icon: trackingArt, photo: forest, description: 'Confira as autorizações, consulte rejeições e baixe PDF e XML.' },
-  { id: 'reservas', label: 'Notas das reservas', icon: historyArt, photo: forest, description: 'Pagamento, emissão e documentos de cada reserva.' },
+  { id: 'reservas', label: 'Notas das reservas', icon: reservationsArt, photo: trailPhoto, description: 'Pagamento, emissão e documentos de cada reserva.' },
   { id: 'historico', label: 'Histórico de serviços', icon: historyArt, photo: coffee, description: 'Consulte as notas de serviço e exporte os resultados.' },
   { id: 'configuracao', label: 'Configuração fiscal', icon: settingsArt, photo: leaves, description: 'Confira o emitente, as regras fiscais e o catálogo do balcão.' },
-  { id: 'ajuda', label: 'Manual fiscal', icon: manualArt, photo: forest, description: 'Consulte o passo a passo para o balcão e a contabilidade.' },
+  { id: 'ajuda', label: 'Manual fiscal', icon: manualArt, photo: manualTable, description: 'Consulte o passo a passo para o balcão e a contabilidade.' },
   { id: 'acessos', label: 'Acessos da equipe', icon: accessArt, photo: table, description: 'Gerencie as contas autorizadas a usar a área fiscal.' },
 ] as const;
 
@@ -88,7 +91,7 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
             }
           }}>
             <summary aria-label="Menu do perfil fiscal">
-              <span className="fiscal-profile-avatar"><img src={accessArt} alt="" width="31" height="31" /></span>
+              <span className="fiscal-profile-avatar"><img src={profileArt} alt="" width="31" height="31" /></span>
               <strong>{role === 'contador' ? 'Contabilidade' : role === 'admin_fiscal' ? 'Administrador fiscal' : 'Administrador'}</strong>
               <FaChevronDown aria-hidden="true" />
             </summary>
@@ -125,7 +128,10 @@ export function FiscalPortalLayout({ section, children, pending, loading, role, 
             <div className="fiscal-portal-hero">
               <img className="fiscal-portal-hero-photo" src={hero} alt="" fetchPriority="high" />
               <div className="fiscal-portal-hero-body">
-                <h1>Notas fiscais</h1>
+                <div className="fiscal-portal-hero-title">
+                  <img src={activePage.icon} alt="" width="60" height="60" />
+                  <h1>Notas fiscais</h1>
+                </div>
                 <p>{activePage.description}</p>
                 <button type="button" className="fiscal-primary" onClick={() => onNewSale()}>Nova nota de balcão <FaArrowRight aria-hidden="true" /></button>
               </div>

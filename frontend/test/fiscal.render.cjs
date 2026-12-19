@@ -12,7 +12,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   const built = await esbuild.build({
     stdin: { contents: `export * as React from 'react'; export {create,act} from ${JSON.stringify(rendererPath)}; export {default as Fiscal} from './src/features/fiscal/AdminFiscal';`, loader: 'tsx', resolveDir: frontend },
     bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic',
-    loader: { '.jpg': 'empty', '.png': 'empty', '.webp': 'empty' },
+    loader: { '.jpg': 'empty', '.png': 'empty', '.webp': 'dataurl' },
     define: { 'import.meta.env': '{"VITE_API_BASE":"https://fixture.invalid"}', 'process.env.NODE_ENV': '"test"' },
     plugins: [{ name: 'fiscal-fixture', setup(build) {
       build.onResolve({ filter: /(?:^|\/)firebase$/ }, () => ({ path: 'auth', namespace: 'fixture' }));
@@ -292,5 +292,12 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.match(text(), /Erro simulado de mercadoria/);
     await act(async () => button('PDF').props.onClick());
     assert.equal(exportedFilename, 'nfse-1138.pdf');
+    await act(async () => view.update(React.createElement(Fiscal, { expanded: true })));
+    const nav = view.root.findByProps({ 'aria-label': 'Seções do painel fiscal' });
+    const icons = nav.findAllByType('button').map(item => item.findByType('img').props.src);
+    assert.equal(icons.length, 10);
+    assert.equal(new Set(icons).size, icons.length, 'Cada aba usa uma arte distinta');
+    const avatar = view.root.findByProps({ className: 'fiscal-profile-avatar' }).findByType('img').props.src;
+    assert.ok(!icons.includes(avatar), 'O ícone do perfil tem arte própria');
   } finally { if (view) await act(async () => view.unmount()); global.fetch = previous; global.IS_REACT_ACT_ENVIRONMENT = previousAct; global.document = previousDocument; URL.createObjectURL = previousBlobUrl; }
 });

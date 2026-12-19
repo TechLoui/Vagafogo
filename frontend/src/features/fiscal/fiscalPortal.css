@@ -267,6 +267,24 @@
   color: inherit;
 }
 
+.fiscal-portal-hero-title {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 2vw, 14px);
+}
+
+.fiscal-portal-hero-title > img {
+  box-sizing: border-box;
+  flex: none;
+  width: clamp(42px, 6vw, 60px);
+  height: auto;
+  aspect-ratio: 1;
+  padding: 5px;
+  border: 1px solid #d8dec9;
+  border-radius: 13px;
+  background: #faf6e7;
+}
+
 .fiscal.fiscal-portal .fiscal-portal-hero p {
   max-width: 37ch;
   margin: 10px 0 16px;
