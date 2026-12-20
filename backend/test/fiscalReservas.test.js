@@ -150,9 +150,15 @@ test('reserva paga emite no horário, preserva a nota autorizada e repara só o 
   const antes = { ASAAS_API_KEY: process.env.ASAAS_API_KEY, NOTAS_DEV_API_KEY: process.env.NOTAS_DEV_API_KEY, NOTAS_DEV_EMPRESA_ID: process.env.NOTAS_DEV_EMPRESA_ID };
   Object.assign(process.env, { ASAAS_API_KEY: 'fixture', NOTAS_DEV_API_KEY: 'fixture', NOTAS_DEV_EMPRESA_ID: 'fixture' });
   t.after(() => { for (const [campo, valor] of Object.entries(antes)) { if (valor === undefined) delete process.env[campo]; else process.env[campo] = valor; } });
+  let meio = 'PIX';
+  let vinculoDisponivel = false;
   t.mock.method(global, 'fetch', async url => {
-    if (url.endsWith('/payments/pay_exemplo')) return Response.json({ id: 'pay_exemplo', externalReference: id, status: 'RECEIVED', value: dados.get(`reservas/${id}`).valor, billingType: 'PIX' });
-    if (url.endsWith('/billingInfo')) return Response.json({ pix: { endToEndIdentifier: 'E0000000000000000000000000000123', cnpjCredenciadora: '11222333000181' } });
+    if (url.endsWith('/payments/pay_exemplo')) return Response.json({ id: 'pay_exemplo', externalReference: id, status: 'RECEIVED', value: dados.get(`reservas/${id}`).valor, billingType: meio });
+    if (url.endsWith('/billingInfo')) return meio === 'PIX'
+      ? Response.json({ pix: { endToEndIdentifier: 'E0000000000000000000000000000123', cnpjCredenciadora: '11222333000181' } })
+      : Response.json({ creditCard: vinculoDisponivel
+        ? { authorizationCode: 'AUTH-REAL', acquirerCnpj: '11222333000181' }
+        : { creditCardNumber: '9999', creditCardBrand: 'VISA', creditCardToken: 'token-sem-vinculo' } });
     if (url.endsWith('/certificado')) return Response.json({ certificado: { definido: true, status: 'ok' } });
     if (url.endsWith('/prontidao')) return Response.json({ prontidao: { pronto: true } });
     if (url.endsWith('/emitente')) return Response.json({ emitente: { ie: '123', uf: 'GO', crt: 1, csc_definido: true,
@@ -215,4 +221,35 @@ test('reserva paga emite no horário, preserva a nota autorizada e repara só o 
   await prepararReserva(id);
   assert.equal(dados.get(key).estado, 'pendencia');
   assert.deepEqual(disparos, [brunchId]);
+
+  // A cobrança por cartão continua válida mesmo quando o comprovante só traz metadados do cartão.
+  dados.delete(trilhaRef);
+  dados.delete(brunchRef);
+  dados.get(`reservas/${id}`).status = 'pago';
+  dados.set(key, { pagamentoId: 'pay_exemplo', estado: 'pendencia', pendencia: 'vinculo',
+    motivo: 'O Asaas confirmou o pagamento, mas não retornou os dados do comprovante exigidos para a nota do brunch.' });
+  meio = 'CREDIT_CARD';
+  disparos.length = 0;
+  await Promise.all([prepararReserva(id), prepararReserva(id)]);
+  assert.deepEqual(disparos, [trilhaId]);
+  assert.equal(dados.has(brunchRef), false);
+  assert.equal(dados.get(key).brunchPendente, true);
+  assert.equal(dados.get(key).pendencia, 'vinculo');
+  assert.equal(dados.get(key).estado, 'aguardando');
+  assert.equal(dados.get(key).proxima, Date.now() + 2 * 60_000);
+  dados.set(trilhaRef, { ...dados.get(trilhaRef), estado: 'autorizada', notaId: 'trilha-ja-autorizada' });
+  await prepararReserva(id);
+  assert.deepEqual(disparos, [trilhaId]);
+  t.mock.timers.setTime(dados.get(key).proxima);
+  await prepararReserva(id);
+  assert.deepEqual(disparos, [trilhaId]);
+  assert.equal(dados.get(key).proxima, Date.now() + 5 * 60_000);
+  vinculoDisponivel = true;
+  t.mock.timers.setTime(dados.get(key).proxima);
+  await Promise.all([prepararReserva(id), prepararReserva(id)]);
+  assert.deepEqual(disparos, [trilhaId, brunchId]);
+  assert.equal(dados.get(trilhaRef).notaId, 'trilha-ja-autorizada');
+  assert.equal(dados.get(brunchRef).doc.payload.pagamentos[0].cartao.autorizacao, 'AUTH-REAL');
+  assert.equal(dados.get(key).brunchPendente, undefined);
+  assert.deepEqual(dados.get(key).operacoes, [trilhaId, brunchId]);
 });

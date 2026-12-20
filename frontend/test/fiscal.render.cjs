@@ -128,7 +128,8 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
         documentos: [{ id: 'reserva-nfse', notaId: '1138', centavos: 4000, modelo: 'nfse', estado: 'autorizada' }] },
       { id: 'reserva-combo', atividade: 'Brunch + Trilha', nome: 'Equipe de teste', pagoEm: Date.UTC(2026, 11, 19, 15), centavos: 16000,
         forma: 'PIX', estado: 'pendencia', pendencia: 'vinculo', motivo: 'O Asaas não retornou os dados do comprovante.',
-        parcelas: { brunch: 12235, trilha: 3765 }, documentos: [] }];
+        parcelas: { brunch: 12235, trilha: 3765 }, brunchPendente: true,
+        documentos: [{ id: 'combo-trilha', notaId: '1138', centavos: 3765, modelo: 'nfse', estado: 'autorizada' }] }];
       return Response.json({ reservas: requestUrl.searchParams.has('id') ? reservas.filter(item => item.id === requestUrl.searchParams.get('id')) : reservas });
     }
     if (route === 'revisar') {
@@ -305,7 +306,8 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.match(text(), /Revisão necessária/);
     await act(async () => button('PDF').props.onClick());
     assert.equal(exportedFilename, 'nfse-1138.pdf');
-    assert.match(text(), /Dados do comprovante/);
+    assert.match(text(), /Vínculo fiscal do pagamento do brunch/);
+    assert.match(text(), /O Asaas não retornou os dados do comprovante/);
     assert.match(text(), /R\$\s*122,35/);
     assert.doesNotMatch(text(), /Parcela da trilha|Competência da NFS-e|Endereço fiscal em Goiás/);
     await act(async () => view.root.findAllByType('form')[1].props.onSubmit({ preventDefault() {} }));

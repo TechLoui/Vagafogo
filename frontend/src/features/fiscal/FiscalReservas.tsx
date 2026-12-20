@@ -6,7 +6,8 @@ import { baixarDocumentoFiscal, verificarOperacaoFiscal, type FormatoFiscal, typ
 
 type ReservaFiscal = { id: string; pagoEm: number; estado: string; motivo?: string; nome: string; atividade: string;
   data: string; horario: string; centavos: number; forma: string; cancelada: boolean; documentos: OperacaoFiscal[];
-  pendencia?: 'composicao' | 'competencia' | 'vinculo' | 'endereco'; parcelas?: { brunch: number; trilha: number }; agendadaPara?: number };
+  pendencia?: 'composicao' | 'competencia' | 'vinculo' | 'endereco'; parcelas?: { brunch: number; trilha: number };
+  agendadaPara?: number; brunchPendente?: boolean };
 const situacoes: Record<string, string> = {
   aguardando: 'Em conferência', programada: 'Agendada', pendencia: 'Revisão necessária', pronta: 'Na fila', pronto: 'Na fila',
   enviando: 'Enviando', pendente: 'Aguardando autorização', autorizada: 'Autorizada', falhou: 'Falha no envio', rejeitada: 'Rejeitada',
@@ -51,7 +52,8 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
         <div className="fiscal-form-grid"><label>Competência confirmada pela contabilidade<input type="month" value={competencia} onChange={e => setCompetencia(e.target.value)} /></label></div>
       </fieldset>}
       {pendencia === 'vinculo' && <fieldset className="fiscal-line">
-        <legend>Dados do comprovante</legend>
+        <legend>Vínculo fiscal do pagamento do brunch</legend>
+        <p className="fiscal-help">Use o CNPJ da instituição de pagamento e o código de autorização informado pelo Asaas. Para consultar novamente, deixe os campos em branco.</p>
         <div className="fiscal-form-grid"><label>CNPJ da instituição<input inputMode="numeric" maxLength={18} value={instituicao} onChange={e => setInstituicao(e.target.value)} /></label>
           <label>Autorização da transação<input maxLength={32} value={autorizacao} onChange={e => setAutorizacao(e.target.value)} /></label></div>
       </fieldset>}
@@ -126,12 +128,12 @@ export function FiscalReservas({ request, podeRevisar, refresh, buscaInicial = '
         {reserva.cancelada && <p className="fiscal-notice">A reserva mudou de situação. Confira os documentos já enviados.</p>}
         {!reserva.cancelada && reserva.estado === 'programada' && reserva.agendadaPara &&
           <p className="fiscal-notice">Emissão agendada para {dataHora.format(reserva.agendadaPara)}.</p>}
-        {!reserva.documentos.length && !!reserva.parcelas?.brunch && !!reserva.parcelas.trilha &&
+        {(!reserva.documentos.length || reserva.brunchPendente) && !!reserva.parcelas?.brunch && !!reserva.parcelas.trilha &&
           <dl className="fiscal-reserva-parcelas" aria-label="Valores calculados para o combo">
             <div><dt>Brunch</dt><dd>{money.format(reserva.parcelas.brunch / 100)}</dd></div>
             <div><dt>Trilha</dt><dd>{money.format(reserva.parcelas.trilha / 100)}</dd></div>
           </dl>}
-        {reserva.documentos.length ? <ul className="fiscal-reserva-notas">{reserva.documentos.map(nota => <li key={nota.id}>
+        {!!reserva.documentos.length && <ul className="fiscal-reserva-notas">{reserva.documentos.map(nota => <li key={nota.id}>
           <div className="fiscal-row-title"><FiscalIcon icon="documents" tone="blue" /><div><strong>{modelos[nota.modelo]}</strong>
             <small>{money.format(nota.centavos / 100)} · {nota.referenciaVenda}</small>{nota.motivo && <p>{nota.motivo}</p>}</div></div>
           <div className="fiscal-reserva-nota-acoes">{status(nota.estado)}
@@ -141,8 +143,12 @@ export function FiscalReservas({ request, podeRevisar, refresh, buscaInicial = '
             </div>}
             {['pendente', 'incerto', 'falha_emissor'].includes(nota.estado) && <button type="button" disabled={!!acao} onClick={() => void documento(nota)}><FiscalGlyph art="refresh" /> Verificar</button>}
           </div>
-        </li>)}</ul> : <div className="fiscal-reserva-estado">{status(reserva.estado)}
-          {reserva.motivo && (reserva.estado !== 'programada' || !reserva.agendadaPara) && <p>{reserva.motivo}</p>}</div>}
+        </li>)}</ul>}
+        {(!reserva.documentos.length || reserva.estado === 'pendencia' || reserva.brunchPendente) && <div className="fiscal-reserva-estado">
+          {reserva.brunchPendente && <strong>Brunch</strong>}{status(reserva.estado)}
+          {reserva.motivo && (reserva.estado !== 'programada' || !reserva.agendadaPara) && <p>{reserva.motivo}</p>}
+          {!reserva.cancelada && reserva.brunchPendente && reserva.estado === 'aguardando' && reserva.pendencia === 'vinculo' && <p>Nova consulta ao Asaas agendada.</p>}
+        </div>}
         {podeRevisar && reserva.estado === 'pendencia' && !reserva.cancelada && <RevisarReserva key={reserva.pendencia} request={request} reserva={reserva} onDone={recarregar} />}
       </article>)}
     </div> : !erro && <div className="fiscal-empty"><FiscalGlyph art="reservations" /><h3>{filtro ? 'Reserva fiscal não encontrada' : 'Nenhuma reserva nesta consulta'}</h3>
