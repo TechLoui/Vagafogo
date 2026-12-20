@@ -10,6 +10,7 @@ import { FiscalSteps } from './FiscalSteps';
 type LinhaCaixa = { id: string; item: Catalogo; qtd: string; valor: string };
 type Previa = { token: string; centavos: number; documentos: { modelo: ModeloFiscal; centavos: number }[] };
 type Venda = { referenciaVenda: string; autorizacao: string; centavos: number; documentos: OperacaoFiscal[] };
+type Homologacao = 'consultando' | 'pronta' | 'sem_csc' | 'indisponivel';
 
 const entrada: Catalogo = { codigo: 'ENTRADA-PDV', descricao: 'Entrada da Trilha Vagafogo', perfil: 'trilha', centavos: 0, unidade: 'UN',
   ncm: '', cfop: '', pis: '', cofins: '', origem: '', csosn: '', cest: '' };
@@ -45,6 +46,9 @@ export function FiscalCaixaMisto({ request, acompanhar }: { request: FiscalReque
   const [reconsulta, setReconsulta] = useState(0);
   const [envioIncerto, setEnvioIncerto] = useState(false);
   const [recusado, setRecusado] = useState(false);
+  const [simulacaoLocal, setSimulacaoLocal] = useState(false);
+  const [homologacao, setHomologacao] = useState<Homologacao>('consultando');
+  const [revisaoEmitente, setRevisaoEmitente] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const etapaAnterior = useRef(etapa);
   const titulo = useId();
@@ -64,7 +68,17 @@ export function FiscalCaixaMisto({ request, acompanhar }: { request: FiscalReque
   }, [request]);
 
   useEffect(() => {
-    if (etapa !== 2) return;
+    if (etapa !== 1) return;
+    const controller = new AbortController();
+    setHomologacao('consultando');
+    request('emissao/emitente', { signal: controller.signal }).then(r => r.json()).then(dados => {
+      if (!controller.signal.aborted) setHomologacao(dados.cscHomologacao === true ? 'pronta' : dados.cscHomologacao === false ? 'sem_csc' : 'indisponivel');
+    }).catch(() => { if (!controller.signal.aborted) setHomologacao('indisponivel'); });
+    return () => controller.abort();
+  }, [etapa, request, revisaoEmitente]);
+
+  useEffect(() => {
+    if (etapa !== 2 || simulacaoLocal) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     const prazo = Date.now() + 60_000;
@@ -83,7 +97,7 @@ export function FiscalCaixaMisto({ request, acompanhar }: { request: FiscalReque
     }
     void consultar();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [etapa, request, vendaId, reconsulta]);
+  }, [etapa, simulacaoLocal, request, vendaId, reconsulta]);
 
   const totais = linhas.reduce((total, linha) => {
     const grupo = linha.item.perfil === 'trilha' ? 'servico' : 'produto';
@@ -140,6 +154,7 @@ export function FiscalCaixaMisto({ request, acompanhar }: { request: FiscalReque
   function novaVenda() {
     setVendaId(crypto.randomUUID()); setEtapa(0); setLinhas([]); setPrevia(undefined); setVenda(undefined);
     setErro(''); setEnvioIncerto(false); setRecusado(false);
+    setSimulacaoLocal(false);
   }
 
   async function acionarNota(nota: OperacaoFiscal, formato?: FormatoFiscal) {
@@ -155,10 +170,15 @@ export function FiscalCaixaMisto({ request, acompanhar }: { request: FiscalReque
     finally { setAcaoNota(''); }
   }
 
+  const resumoVenda = previa && <dl className="fiscal-caixa-totais">{previa.documentos.map(nota => <div key={nota.modelo}><dt>{nomes[nota.modelo]}</dt><dd>{money(nota.centavos)}</dd></div>)}
+    <div><dt>Pagamento único · {meios[meio]}</dt><dd>{money(previa.centavos)}</dd></div>
+  </dl>;
+  const tituloEtapa = ['Itens da venda', 'Revisão do pagamento', simulacaoLocal ? 'Resultado da simulação' : 'Retorno dos documentos'][etapa];
+
   return <section className="fiscal-box fiscal-wizard fiscal-caixa-misto" aria-labelledby={titulo}>
     <div className="fiscal-section-title"><FiscalIcon icon={etapas[etapa].icon} /><div>
-      <h2 id={titulo} ref={heading} tabIndex={-1}>{['Itens da venda', 'Revisão do pagamento', 'Retorno dos documentos'][etapa]}</h2>
-      <p>Homologação · pagamento simulado · documentos sem valor fiscal</p>
+      <h2 id={titulo} ref={heading} tabIndex={-1}>{tituloEtapa}</h2>
+      <p>Ambiente de testes · pagamento simulado</p>
     </div></div>
     <FiscalSteps steps={etapas} current={etapa} label="Etapas da venda mista" />
     {erro && <p className="fiscal-alert" role="alert">{erro}</p>}
@@ -188,21 +208,43 @@ export function FiscalCaixaMisto({ request, acompanhar }: { request: FiscalReque
     </form>}
 
     {etapa === 1 && previa && <>
-      <p>Confira os valores que serão enviados ao emissor após a aprovação simulada.</p>
-      <dl className="fiscal-caixa-totais">{previa.documentos.map(nota => <div key={nota.modelo}><dt>{nomes[nota.modelo]}</dt><dd>{money(nota.centavos)}</dd></div>)}
-        <div><dt>Pagamento único · {meios[meio]}</dt><dd>{money(previa.centavos)}</dd></div>
-      </dl>
+      {resumoVenda}
       {recusado && <p className="fiscal-notice" role="status">Pagamento de teste recusado. A venda aguarda aprovação.</p>}
       <div className="fiscal-caixa-acoes">
         <button type="button" disabled={busy || envioIncerto} onClick={() => { setEtapa(0); setErro(''); }}><FiscalGlyph art="back" /> Voltar aos itens</button>
         <button type="button" disabled={busy || envioIncerto} onClick={() => void simular('recusado')}>Simular recusa</button>
-        <button className="fiscal-primary" type="button" disabled={busy} onClick={() => void simular('aprovado')}><FiscalGlyph art="payment" />
-          {busy ? 'Consultando…' : envioIncerto ? 'Confirmar retorno da venda' : 'Simular aprovação e emitir'}
+        <button className="fiscal-primary" type="button" disabled={busy || envioIncerto} onClick={() => {
+          setErro(''); setSimulacaoLocal(true); setEtapa(2);
+        }}><FiscalGlyph art="payment" /> Simular aprovação
         </button>
+      </div>
+      <div className="fiscal-notice fiscal-caixa-homologacao">
+        <div><strong>Teste com a SEFAZ em homologação</strong>
+          <p role="status">{homologacao === 'consultando' ? 'Consultando o emitente…'
+            : homologacao === 'sem_csc' ? 'O Notas Dev ainda precisa do CSC de homologação da NFC-e.'
+            : homologacao === 'pronta' ? 'Envie as notas de teste para validar o retorno do emissor.'
+            : 'Consulta ao emitente indisponível. A simulação no painel está disponível.'}</p></div>
+        <div>
+          {(homologacao === 'sem_csc' || homologacao === 'indisponivel') && !envioIncerto &&
+            <button type="button" disabled={busy} onClick={() => setRevisaoEmitente(value => value + 1)}><FiscalGlyph art="refresh" /> Atualizar situação</button>}
+          <button type="button" disabled={busy || (homologacao !== 'pronta' && !envioIncerto)} onClick={() => void simular('aprovado')}>
+            <FiscalGlyph art="documents" /> {envioIncerto ? 'Confirmar retorno da venda' : 'Enviar à homologação'}
+          </button>
+        </div>
       </div>
     </>}
 
-    {etapa === 2 && <>
+    {etapa === 2 && simulacaoLocal && <>
+      <FiscalHeading icon="approved" title="Simulação concluída"
+        detail="Pagamento aprovado no teste. Os valores abaixo são uma prévia fiscal, sem transmissão de notas." />
+      {resumoVenda}
+      <div className="fiscal-caixa-acoes">
+        <button type="button" onClick={() => { setSimulacaoLocal(false); setEtapa(1); }}><FiscalGlyph art="back" /> Voltar à revisão</button>
+        <button type="button" className="fiscal-primary" onClick={novaVenda}>Nova venda de teste</button>
+      </div>
+    </>}
+
+    {etapa === 2 && !simulacaoLocal && <>
       <FiscalHeading icon="approved" title="Pagamento de teste aprovado" detail={venda ? `${money(venda.centavos)} · ${meios[meio]} · ${venda.autorizacao}` : 'Consultando os documentos desta venda.'}
         actions={<button type="button" disabled={!!acaoNota} onClick={() => { setErro(''); setReconsulta(value => value + 1); }}><FiscalGlyph art="refresh" /> Atualizar</button>} />
       {venda && <><p className="fiscal-help">{venda.referenciaVenda}</p><ul className="fiscal-reserva-notas">{venda.documentos.map(nota => <li key={nota.id}>

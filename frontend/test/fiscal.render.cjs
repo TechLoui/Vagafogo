@@ -30,7 +30,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   global.document = { createElement: () => ({ click() { exportedFilename = this.download; } }) };
   URL.createObjectURL = blob => { exportedBlob = blob; return 'blob:fiscal-fixture'; };
   const calls = []; global.IS_REACT_ACT_ENVIRONMENT = true;
-  let vendaCaixa;
+  let vendaCaixa, cscCaixa = false;
   global.fetch = async (url, options) => {
     calls.push(String(url)); assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer fixture-token');
     const requestUrl = new URL(url);
@@ -39,6 +39,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
       serie: [{ data: '2026-12-19', autorizadas: 4, emProcessamento: 1, revisar: 2 }],
       modelos: { nfce: 2, nfse: 2, nfe: 0 }, centavosAutorizados: 12345, parcial: false,
     });
+    if (route === 'emitente') return Response.json({ ie: true, csc: true, cscHomologacao: cscCaixa, seriesProducao: [] });
     if (route === 'operacoes') {
       const base = { ambiente: 'producao', atualizadoEm: Date.UTC(2026, 11, 19, 15) };
       const grupo = requestUrl.searchParams.get('grupo');
@@ -331,10 +332,23 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
     assert.match(text(), /Pagamento único/);
     assert.match(text(), /R\$\s*200,00/);
+    assert.match(text(), /CSC de homologação da NFC-e/);
+    assert.equal(button('Enviar à homologação').props.disabled, true);
     await act(async () => button('Simular recusa').props.onClick());
     assert.match(text(), /Pagamento de teste recusado/);
     assert.doesNotMatch(text(), /Pagamento de teste aprovado/);
-    await act(async () => button('Simular aprovação e emitir').props.onClick());
+    const consultasAntes = calls.length;
+    await act(async () => button('Simular aprovação').props.onClick());
+    assert.match(text(), /Simulação concluída/);
+    assert.match(text(), /sem transmissão de notas/);
+    assert.equal(calls.length, consultasAntes);
+    assert.equal(button('PDF'), undefined);
+    await act(async () => button('Voltar à revisão').props.onClick());
+    assert.match(text(), /R\$\s*200,00/);
+    cscCaixa = true;
+    await act(async () => button('Atualizar situação').props.onClick());
+    assert.equal(button('Enviar à homologação').props.disabled, false);
+    await act(async () => button('Enviar à homologação').props.onClick());
     assert.match(text(), /Pagamento de teste aprovado/);
     assert.match(text(), /Autorizada/);
     assert.match(text(), /Erro simulado de mercadoria/);

@@ -739,6 +739,9 @@
 .fiscal-caixa-totais dd { margin: 3px 0 0; font-weight: 750; }
 .fiscal-caixa-acoes { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
 .fiscal-caixa-acoes button { min-height: 42px; }
+.fiscal-caixa-homologacao { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; }
+.fiscal-caixa-homologacao p { margin: 3px 0 0; }
+.fiscal-caixa-homologacao > div:last-child { display: flex; flex-wrap: wrap; gap: 6px; }
 .fiscal-caixa-misto .fiscal-reserva-notas { border: 1px solid var(--f-border); border-radius: 12px; }
 @media(max-width: 575px) {
   .fiscal-caixa-itens li { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
