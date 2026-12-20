@@ -340,8 +340,18 @@ export async function processarOperacaoFiscal(id: string) {
     mayHaveSent = true;
     const response = await consultarNotasDev(`/${resource(doc.modelo)}`, { body: doc.payload, key: `vagafogo-fiscal-v1-${job.submissao || id}` });
     if (!response.ok) {
-      if (response.status === 402) return aguardarSaldo();
-      if ([409, 429].includes(response.status) || response.status >= 500 || job.enviadoEm) {
+      if (response.status === 402) {
+        const retorno = await response.json().catch(() => null);
+        if (retorno?.error === 'saldo_insuficiente' && !retorno.documento && !retorno.nota) {
+          // O replay de um 402 confirma que a chave anterior ficou presa a uma tentativa sem emissão.
+          if (response.headers.get('idempotency-replayed') === 'true') {
+            return finish({ estado: 'pronto', proxima: Date.now(), submissao: randomUUID(), tentativas: 0, enviadoEm: FieldValue.delete(),
+              motivo: 'O Notas Dev repetiu um retorno anterior de saldo insuficiente. Nova tentativa agendada.' });
+          }
+          return aguardarSaldo();
+        }
+      }
+      if ([402, 409, 429].includes(response.status) || response.status >= 500 || job.enviadoEm) {
         return seq < 5 && response.status !== 409
           ? retry('incerto', mensagemProvedor(response.status), seq * 60_000)
           : finish({ estado: 'incerto', motivo: mensagemProvedor(response.status) });

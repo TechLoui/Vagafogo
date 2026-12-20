@@ -314,6 +314,7 @@ test('duas confirmações da mesma venda geram um envio, e retorno incerto reusa
   const env = (k, v) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; };
   const sent = [];
   let semSaldo = false;
+  let retornoGravado = false;
   try {
     state.set('_fiscal_config/regras', cfg);
     firebaseAdmin.obterFirestoreAdmin = () => fake;
@@ -326,7 +327,8 @@ test('duas confirmações da mesma venda geram um envio, e retorno incerto reusa
       assert.equal(path, 'notas'); assert.equal(options.method, 'POST');
       sent.push({ key: options.headers['Idempotency-Key'], body: options.body });
       if (sent.length === 1) throw new Error('tempo esgotado após o envio');
-      if (semSaldo) return Response.json({ error: 'saldo_insuficiente' }, { status: 402 });
+      if (semSaldo) return Response.json({ error: 'saldo_insuficiente' }, { status: 402,
+        headers: retornoGravado ? { 'idempotency-replayed': 'true' } : {} });
       return Response.json({ nota: { nota_id: 123, status: 'emitida' } }, { status: 201 });
     };
     const data = { modelo: 'nfse', ambiente: 'producao', nome: 'Cliente Teste', documento: '52998224725',
@@ -355,10 +357,14 @@ test('duas confirmações da mesma venda geram um envio, e retorno incerto reusa
     assert.ok(state.get(segundaOperacao).doc);
     assert.ok(state.get(segundaOperacao).proxima > Date.now());
     assert.equal(state.get(segundaOperacao).enviadoEm, undefined);
-    semSaldo = false;
+    retornoGravado = true;
     write(segundaOperacao, { proxima: 0 });
-    assert.equal((await processarOperacaoFiscal(segundaId)).estado, 'autorizada');
+    assert.equal((await processarOperacaoFiscal(segundaId)).estado, 'pronto');
     assert.deepEqual(sent[2], sent[3]);
+    semSaldo = false;
+    assert.equal((await processarOperacaoFiscal(segundaId)).estado, 'autorizada');
+    assert.notEqual(sent[3].key, sent[4].key);
+    assert.equal(sent[3].body, sent[4].body);
   } finally {
     global.fetch = before.fetch; firebaseAdmin.obterFirestoreAdmin = before.db;
     env('NOTAS_DEV_API_KEY', before.key); env('NOTAS_DEV_EMPRESA_ID', before.empresa);
