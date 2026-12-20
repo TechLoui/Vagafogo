@@ -14,6 +14,8 @@ const RASCUNHOS = '_fiscal_previa';
 const VENDAS_CAIXA = '_fiscal_caixa';
 const LEASE = 90_000;
 const INTERVAL = 30_000;
+const motivoSaldoInsuficiente = 'Saldo insuficiente no Notas Dev.';
+export const esperaSaldoFiscal = 5 * 60_000;
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export const dbFiscal = () => {
   const db = obterFirestoreAdmin();
@@ -37,6 +39,10 @@ const json = async (path: string) => {
   if (!r.ok) throw new FiscalError('Não foi possível consultar o cadastro no Notas Dev. Confira a conexão e as permissões da chave.', r.status >= 500 ? 503 : 409);
   return r.json();
 };
+export class SaldoFiscalInsuficiente extends FiscalError {
+  constructor() { super(motivoSaldoInsuficiente, 409); }
+}
+
 export async function prontidaoDocumento(modelo: Modelo, ambiente: Ambiente) {
   const key = process.env.NOTAS_DEV_API_KEY?.trim();
   if (!key || !process.env.NOTAS_DEV_EMPRESA_ID?.trim()) throw new FiscalError('Conecte o Notas Dev no servidor antes de enviar.', 409);
@@ -52,7 +58,7 @@ export async function prontidaoDocumento(modelo: Modelo, ambiente: Ambiente) {
   if (!certificado?.definido || !['ok', 'atencao'].includes(certificado.status)) {
     throw new FiscalError('Cadastre um certificado A1 válido no Notas Dev.', 409);
   }
-  if (ambiente === 'producao' && !(Number(checks[1]?.notas_disponiveis) > 0)) throw new FiscalError('Saldo insuficiente no Notas Dev.', 409);
+  if (ambiente === 'producao' && !(Number(checks[1]?.notas_disponiveis) > 0)) throw new SaldoFiscalInsuficiente();
   if (modelo === 'nfse' && ambiente === 'producao' && checks[2]?.prontidao?.pronto !== true) {
     throw new FiscalError('Conclua o checklist de serviços no Notas Dev.', 409);
   }
@@ -104,6 +110,13 @@ export function podeCorrigirPresencaReserva(nota: FirebaseFirestore.DocumentData
   return nota?.reservaId === reservaId && nota.pagamentoId === pagamentoId && nota.modelo === 'nfce' && nota.centavos === centavos
     && nota.ambiente === 'producao' && ['rejeitada', 'falhou'].includes(nota.estado) && !nota.lease
     && /\b717\b/.test(nota.motivo ?? '');
+}
+
+export function podeRetomarSaldoReserva(nota: FirebaseFirestore.DocumentData | undefined, reservaId: string, pagamentoId: string) {
+  return nota?.reservaId === reservaId && nota.pagamentoId === pagamentoId && nota.ambiente === 'producao'
+    && nota.motivo === motivoSaldoInsuficiente && !nota.notaId && !nota.lease && !!nota.submissao
+    && (nota.estado === 'rejeitada' && nota.tentativas === 1 && Number.isFinite(nota.enviadoEm)
+      || nota.estado === 'falhou' && !nota.enviadoEm);
 }
 
 export async function criarPrevia(raw: Record<string, unknown>, uid: string) {
@@ -248,7 +261,7 @@ function parseNota(modelo: Modelo, data: Record<string, unknown>) {
 const mensagemProvedor = (status: number) => ({
   400: 'O emissor recusou o formato. Confira os dados fiscais e o vínculo da venda.',
   401: 'A chave da integração foi recusada.',
-  402: 'Saldo insuficiente no Notas Dev.',
+  402: motivoSaldoInsuficiente,
   403: 'A chave não tem permissão para este documento.',
   404: 'Cadastro fiscal ou documento não localizado no emissor.',
   409: 'O emissor informou conflito. Confira a operação no Notas Dev antes de reenviar.',
@@ -280,6 +293,9 @@ export async function processarOperacaoFiscal(id: string) {
     return operacaoPublica(await ref.get());
   };
   const retry = (estado: string, motivo: string, delay = 120_000) => finish({ estado, motivo, proxima: Date.now() + delay });
+  const aguardarSaldo = () => finish({ estado: 'pronto', enviadoEm: FieldValue.delete(),
+    motivo: 'A última tentativa retornou saldo insuficiente. Nova consulta ao Notas Dev agendada.',
+    proxima: Date.now() + esperaSaldoFiscal });
   let mayHaveSent = !!job.enviadoEm;
   try {
     if (job.notaId && job.modelo) {
@@ -305,6 +321,7 @@ export async function processarOperacaoFiscal(id: string) {
       if (serie !== undefined && doc.payload.serie !== serie) throw new FiscalError('A série fiscal mudou. Refazer a revisão com a mesma referência.', 409);
       if (doc.modelo !== 'nfse') {
         const r = await consultarNotasDev(`/${resource(doc.modelo)}/validar`, { body: doc.payload });
+        if (r.status === 402) throw new SaldoFiscalInsuficiente();
         if (!r.ok) throw new FiscalError(await erroProvedor(r), r.status >= 500 || r.status === 429 ? 503 : 409);
       }
     }
@@ -323,6 +340,7 @@ export async function processarOperacaoFiscal(id: string) {
     mayHaveSent = true;
     const response = await consultarNotasDev(`/${resource(doc.modelo)}`, { body: doc.payload, key: `vagafogo-fiscal-v1-${job.submissao || id}` });
     if (!response.ok) {
+      if (response.status === 402) return aguardarSaldo();
       if ([409, 429].includes(response.status) || response.status >= 500 || job.enviadoEm) {
         return seq < 5 && response.status !== 409
           ? retry('incerto', mensagemProvedor(response.status), seq * 60_000)
@@ -335,6 +353,7 @@ export async function processarOperacaoFiscal(id: string) {
     return finish({ ...nota, doc: FieldValue.delete(), motivo: nota.motivo || FieldValue.delete(),
       ...(nota.estado === 'pendente' ? { proxima: Date.now() + INTERVAL } : {}) });
   } catch (err) {
+    if (err instanceof SaldoFiscalInsuficiente) return aguardarSaldo();
     const error = err instanceof FiscalError ? err : new FiscalError('Comunicação fiscal temporariamente indisponível.', 503);
     if (mayHaveSent) return job.tentativas < 4 ? retry('incerto', error.message) : finish({ estado: 'incerto', motivo: error.message });
     return finish({ estado: 'falhou', motivo: error.message, doc: FieldValue.delete() });

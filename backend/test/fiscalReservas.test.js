@@ -216,6 +216,16 @@ test('reserva paga emite no horário, preserva a nota autorizada e repara só o 
   assert.equal(dados.get(brunchRef).doc.payload.presenca, 1);
   assert.equal(dados.get(brunchRef).rejeicoes[0].notaId, 'nota-antiga');
 
+  const pronta = dados.get(brunchRef);
+  dados.set(brunchRef, { ...pronta, doc: undefined, estado: 'rejeitada', tentativas: 1, enviadoEm: Date.now(),
+    motivo: 'Saldo insuficiente no Notas Dev.' });
+  disparos.length = 0;
+  await Promise.all([prepararReserva(id, undefined, true), prepararReserva(id, undefined, true)]);
+  assert.deepEqual(disparos, [brunchId]);
+  assert.equal(dados.get(brunchRef).submissao, pronta.submissao);
+  assert.deepEqual(dados.get(brunchRef).doc, pronta.doc);
+  assert.equal(dados.get(trilhaRef).notaId, 'nota-trilha');
+
   dados.set(key, { pagamentoId: 'pay_exemplo', estado: 'programada', proxima: Date.now() });
   dados.get(`reservas/${id}`).status = 'cancelada';
   await prepararReserva(id);

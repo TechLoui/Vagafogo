@@ -1,7 +1,8 @@
 import { randomUUID } from 'crypto';
 import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { digits, FiscalError, montarDocumento, safeId, str, validarEndereco, type Preferencias } from './fiscalDocument';
-import { configFiscal, configRef, dbFiscal, lerConfig, operacaoPublica, operacoesDaReserva, podeCorrigirPresencaReserva, processarOperacaoFiscal, prontidaoDocumento } from './fiscalWorkflow';
+import { configFiscal, configRef, dbFiscal, esperaSaldoFiscal, lerConfig, operacaoPublica, operacoesDaReserva, podeCorrigirPresencaReserva,
+  podeRetomarSaldoReserva, processarOperacaoFiscal, prontidaoDocumento, SaldoFiscalInsuficiente } from './fiscalWorkflow';
 import { centavosDaReserva, mensagemAsaasAnterior, obterVinculoReserva, pagamentoDaReserva, verificarPagamentoReserva } from './fiscalReservaPagamento';
 import { chaveComposicaoFiscal, idsDaReserva, motivoComposicao, resolverParcelasReserva } from './fiscalReservaComposicao';
 import { chaveAgendaFiscal, diaDaAgendaFiscal, horarioFiscalReserva, instanteFiscalReserva } from './fiscalReservaAgenda';
@@ -113,7 +114,7 @@ async function registrarPagamentos(inicio: Timestamp) {
   });
 }
 
-export async function prepararReserva(id: string, agendaAtual?: string) {
+export async function prepararReserva(id: string, agendaAtual?: string, recuperarSaldo = false) {
   const db = dbFiscal();
   const ref = db.collection(FILA).doc(id);
   const lease = randomUUID();
@@ -125,21 +126,23 @@ export async function prepararReserva(id: string, agendaAtual?: string) {
     const reavaliar = !job.lease && job.motivo !== undefined && motivosReavaliaveis.includes(job.motivo);
     const devida = job.proxima !== undefined && job.proxima <= agora;
     if (job.lease && Number(job.proxima) > agora) return;
-    const correcoes = job.operacoes?.length && !job.processadaNaAgendaEm && (devida || (agendaMudou && ['programada','enviada'].includes(job.estado)))
+    const correcoes = job.operacoes?.length && (recuperarSaldo || (!job.processadaNaAgendaEm && (devida || (agendaMudou && ['programada','enviada'].includes(job.estado)))))
       ? await tx.getAll(...job.operacoes.map(op => db.collection('_fiscal_operacoes').doc(op))) : [];
-    const anterior = correcoes.find(nota => podeCorrigirPresencaReserva(nota.data(), id, job.pagamentoId, job.parcelas?.brunch ?? nota.get('centavos')));
-    if (!anterior && job.operacoes?.length && !job.brunchPendente) {
+    const anterior = !recuperarSaldo && correcoes.find(nota => podeCorrigirPresencaReserva(nota.data(), id, job.pagamentoId, job.parcelas?.brunch ?? nota.get('centavos')));
+    const semSaldo = recuperarSaldo ? correcoes.filter(nota => podeRetomarSaldoReserva(nota.data(), id, job.pagamentoId)) : [];
+    if (recuperarSaldo && !semSaldo.length) return;
+    if (!anterior && !semSaldo.length && job.operacoes?.length && !job.brunchPendente) {
       if (correcoes.length && !correcoes.some(nota => ['pendente','enviando','incerto','pronto'].includes(nota.get('estado')))) {
         tx.update(ref, { processadaNaAgendaEm: agora });
       }
       return;
     }
-    if (!devida && !reavaliar && !anterior && !(agendaMudou && job.estado === 'programada')) return;
+    if (!devida && !reavaliar && !anterior && !semSaldo.length && !(agendaMudou && job.estado === 'programada')) return;
     tx.update(ref, { lease, proxima: agora + LEASE, ...(reavaliar ? { estado: 'aguardando', motivo: FieldValue.delete() } : {}) });
-    return { job, corrigirBrunch: anterior?.id };
+    return { job, corrigirBrunch: anterior ? anterior.id : undefined, semSaldo };
   });
   if (!trabalho) return;
-  const { job, corrigirBrunch } = trabalho;
+  const { job, corrigirBrunch, semSaldo } = trabalho;
   const finalizar = async (patch: Record<string, unknown>) => db.runTransaction(async tx => {
     const current = await tx.get(ref);
     if (current.get('lease') !== lease) return;
@@ -173,6 +176,9 @@ export async function prepararReserva(id: string, agendaAtual?: string) {
     }
     const visitaEm = instanteFiscalReserva(reserva, hora);
     if (visitaEm === undefined) throw new FiscalError('A reserva está paga. Confira o horário da visita na agenda para liberar a emissão.');
+    if (semSaldo.length && (job.agendaChave !== agendaChave || job.agendadaPara !== visitaEm || visitaEm > Date.now())) {
+      throw new FiscalError('A agenda mudou após a tentativa sem saldo. Confira a reserva antes de retomar a nota.');
+    }
     if (visitaEm > Date.now()) {
       await finalizar({ estado: 'programada', parcelas, chaveComposicao: chave, agendaChave, agendadaPara: visitaEm, proxima: visitaEm,
         motivo: FieldValue.delete(), pendencia: FieldValue.delete(), tentativas: 0 });
@@ -180,7 +186,14 @@ export async function prepararReserva(id: string, agendaAtual?: string) {
     }
     const config = await configFiscal();
     const trilhaRegistrada = !!job.brunchPendente && !!job.operacoes?.length && !corrigirBrunch;
-    const { documentos, vinculoPendente } = await prepararDocumentos(job, reserva, pago, parcelas, config, !!corrigirBrunch || trilhaRegistrada);
+    const parcelasDaEmissao = semSaldo.length ? {
+      trilha: semSaldo.some(nota => nota.get('modelo') === 'nfse') ? parcelas.trilha : 0,
+      brunch: semSaldo.some(nota => ['nfce', 'nfe'].includes(nota.get('modelo'))) ? parcelas.brunch : 0,
+    } : parcelas;
+    const { documentos, vinculoPendente } = await prepararDocumentos(job, reserva, pago, parcelasDaEmissao, config, !!corrigirBrunch || trilhaRegistrada);
+    if (semSaldo.length && (vinculoPendente || documentos.length !== semSaldo.length)) {
+      throw new FiscalError('Confira os dados originais das notas antes de retomar a emissão.');
+    }
     const operacoes = operacoesDaReserva(db, id, documentos, config, { id: job.pagamentoId, centavos: pago.centavos });
     const ids = await db.runTransaction(async tx => {
       if ((await tx.get(ref)).get('lease') !== lease) return;
@@ -210,7 +223,15 @@ export async function prepararReserva(id: string, agendaAtual?: string) {
       operacoes.forEach((op, index) => {
         const anterior = existentes[index].data();
         const dados = { ...op.dados, agendaChave, visitaEm };
-        if (!anterior && !corrigirBrunch) { tx.create(op.ref, dados); liberadas.push(op.ref.id); }
+        if (semSaldo.length) {
+          if (!semSaldo.some(nota => nota.id === op.ref.id) || !podeRetomarSaldoReserva(anterior, id, job.pagamentoId)
+            || anterior?.modelo !== dados.modelo || anterior.centavos !== dados.centavos || anterior.reservaCentavos !== dados.reservaCentavos
+            || anterior.versao !== dados.versao || anterior.agendaChave !== agendaChave || anterior.visitaEm !== visitaEm) {
+            throw new FiscalError('Os dados fiscais mudaram após a tentativa sem saldo. Confira a nota antes de retomar.');
+          }
+          tx.update(op.ref, { doc: dados.doc, estado: 'pronto', proxima: Date.now(), atualizadoEm: Date.now(), enviadoEm: FieldValue.delete(), motivo: FieldValue.delete() });
+          liberadas.push(op.ref.id);
+        } else if (!anterior && !corrigirBrunch) { tx.create(op.ref, dados); liberadas.push(op.ref.id); }
         else if (op.ref.id === corrigirBrunch && podeCorrigirPresencaReserva(anterior, id, job.pagamentoId, dados.centavos)) {
           tx.set(op.ref, { ...dados, criadoEm: anterior!.criadoEm, submissao: randomUUID(), rejeicoes: [...(anterior!.rejeicoes ?? []), {
             notaId: anterior!.notaId ?? '', motivo: anterior!.motivo, atualizadoEm: anterior!.atualizadoEm,
@@ -236,10 +257,11 @@ export async function prepararReserva(id: string, agendaAtual?: string) {
     const motivo = error instanceof FiscalError ? error.message : 'Falha temporária ao preparar a emissão.';
     const pendencia = error instanceof PendenciaReserva ? error.campo : motivo === motivoComposicao ? 'composicao' : undefined;
     const tentativas = (job.tentativas ?? 0) + 1;
-    const tentar = (!(error instanceof FiscalError) || error.status >= 500) && tentativas <= 5;
+    const aguardandoSaldo = error instanceof SaldoFiscalInsuficiente;
+    const tentar = aguardandoSaldo || ((!(error instanceof FiscalError) || error.status >= 500) && tentativas <= 5);
     await finalizar({ estado: tentar ? 'aguardando' : 'pendencia', tentativas, motivo,
       pendencia: pendencia ?? FieldValue.delete(), parcelas: parcelas ?? job.parcelas ?? FieldValue.delete(),
-      ...(tentar ? { proxima: Date.now() + tentativas * 60_000 } : {}) });
+      ...(tentar ? { proxima: Date.now() + (aguardandoSaldo ? esperaSaldoFiscal : tentativas * 60_000) } : {}) });
   }
 }
 

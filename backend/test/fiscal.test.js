@@ -313,6 +313,7 @@ test('duas confirmações da mesma venda geram um envio, e retorno incerto reusa
   const before = { db: firebaseAdmin.obterFirestoreAdmin, fetch: global.fetch, key: process.env.NOTAS_DEV_API_KEY, empresa: process.env.NOTAS_DEV_EMPRESA_ID };
   const env = (k, v) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; };
   const sent = [];
+  let semSaldo = false;
   try {
     state.set('_fiscal_config/regras', cfg);
     firebaseAdmin.obterFirestoreAdmin = () => fake;
@@ -325,6 +326,7 @@ test('duas confirmações da mesma venda geram um envio, e retorno incerto reusa
       assert.equal(path, 'notas'); assert.equal(options.method, 'POST');
       sent.push({ key: options.headers['Idempotency-Key'], body: options.body });
       if (sent.length === 1) throw new Error('tempo esgotado após o envio');
+      if (semSaldo) return Response.json({ error: 'saldo_insuficiente' }, { status: 402 });
       return Response.json({ nota: { nota_id: 123, status: 'emitida' } }, { status: 201 });
     };
     const data = { modelo: 'nfse', ambiente: 'producao', nome: 'Cliente Teste', documento: '52998224725',
@@ -344,6 +346,19 @@ test('duas confirmações da mesma venda geram um envio, e retorno incerto reusa
     assert.deepEqual(sent[0], sent[1]);
     assert.equal(state.get(operacao).doc, undefined);
     await assert.rejects(() => criarPrevia(data, 'admin'), /Já existe uma operação/);
+
+    const segundaPrevia = await criarPrevia({ ...data, referenciaVenda: 'CX-0043' }, 'admin');
+    const segundaId = await confirmarPrevia(segundaPrevia.token, 'admin');
+    const segundaOperacao = `_fiscal_operacoes/${segundaId}`;
+    semSaldo = true;
+    assert.equal((await processarOperacaoFiscal(segundaId)).estado, 'pronto');
+    assert.ok(state.get(segundaOperacao).doc);
+    assert.ok(state.get(segundaOperacao).proxima > Date.now());
+    assert.equal(state.get(segundaOperacao).enviadoEm, undefined);
+    semSaldo = false;
+    write(segundaOperacao, { proxima: 0 });
+    assert.equal((await processarOperacaoFiscal(segundaId)).estado, 'autorizada');
+    assert.deepEqual(sent[2], sent[3]);
   } finally {
     global.fetch = before.fetch; firebaseAdmin.obterFirestoreAdmin = before.db;
     env('NOTAS_DEV_API_KEY', before.key); env('NOTAS_DEV_EMPRESA_ID', before.empresa);
