@@ -127,7 +127,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
         pagoEm: Date.UTC(2026, 11, 19, 15), centavos: 4000, forma: 'PIX', estado: 'enviada',
         documentos: [{ id: 'reserva-nfse', notaId: '1138', centavos: 4000, modelo: 'nfse', estado: 'autorizada' }] },
       { id: 'reserva-combo', atividade: 'Brunch + Trilha', nome: 'Equipe de teste', pagoEm: Date.UTC(2026, 11, 19, 15), centavos: 16000,
-        forma: 'PIX', estado: 'pendencia', pendencia: 'vinculo', motivo: 'O Asaas não retornou os dados do comprovante.',
+        forma: 'PIX', estado: 'aguardando', pendencia: 'vinculo', motivo: 'O Asaas não retornou os dados do comprovante.', referenciaAsaas: 'pay_fixture',
         parcelas: { brunch: 12235, trilha: 3765 }, brunchPendente: true,
         documentos: [{ id: 'combo-trilha', notaId: '1138', centavos: 3765, modelo: 'nfse', estado: 'autorizada' }] }];
       return Response.json({ reservas: requestUrl.searchParams.has('id') ? reservas.filter(item => item.id === requestUrl.searchParams.get('id')) : reservas });
@@ -303,14 +303,16 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     await act(async () => button('Ver acompanhamento').props.onClick());
     await act(async () => button('Notas das reservas').props.onClick());
     assert.match(text(), /Visitante de teste/);
-    assert.match(text(), /Revisão necessária/);
+    assert.match(text(), /Nova consulta ao Asaas agendada/);
+    assert.match(text(), /pay_fixture/);
     await act(async () => button('PDF').props.onClick());
     assert.equal(exportedFilename, 'nfse-1138.pdf');
     assert.match(text(), /Vínculo fiscal do pagamento do brunch/);
     assert.match(text(), /O Asaas não retornou os dados do comprovante/);
     assert.match(text(), /R\$\s*122,35/);
     assert.doesNotMatch(text(), /Parcela da trilha|Competência da NFS-e|Endereço fiscal em Goiás/);
-    await act(async () => view.root.findAllByType('form')[1].props.onSubmit({ preventDefault() {} }));
+    assert.equal(button('Salvar vínculo e reavaliar').props.disabled, true);
+    await act(async () => button('Consultar Asaas').props.onClick());
     assert.ok(calls.some(url => url.endsWith('/reserva-combo/revisar')));
     await act(async () => view.root.findByProps({ placeholder: 'Cole o código da reserva' }).props.onChange({ target: { value: 'reserva-autorizada' } }));
     await act(async () => view.root.findAllByType('form')[0].props.onSubmit({ preventDefault() {} }));

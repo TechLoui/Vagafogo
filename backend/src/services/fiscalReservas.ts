@@ -268,9 +268,11 @@ export async function listarReservasFiscais(antes: number, id?: string) {
       return agendamento && podeCorrigirPresencaReserva(nota.data(), doc.id, data.pagamentoId, item.centavos)
         ? { ...item, motivo: `${item.motivo} Reenvio programado para ${agendamento}.` } : item;
     });
+    const pendencia = campoDaPendencia(data);
     return { id: doc.id, pagoEm: data.pagoEm, estado: reavaliando ? 'aguardando' : data.estado,
       motivo: reavaliando ? undefined : data.motivo ?? (agendamento && !documentos.length ? `Emissão programada para ${agendamento}.` : undefined),
-      pendencia: campoDaPendencia(data), parcelas: data.parcelas, agendadaPara: data.agendadaPara, brunchPendente: data.brunchPendente === true,
+      pendencia, parcelas: data.parcelas, agendadaPara: data.agendadaPara, brunchPendente: data.brunchPendente === true,
+      ...(pendencia === 'vinculo' && safeId(data.pagamentoId) && data.pagamentoId.startsWith('pay_') ? { referenciaAsaas: data.pagamentoId } : {}),
       nome: str(reserva?.nome), atividade: str(reserva?.atividade), data: str(reserva?.data, 10), horario: str(reserva?.horario, 15),
       centavos: centavosDaReserva(reserva?.valor), forma: str(reserva?.formaPagamento, 24), cancelada: reserva?.status !== 'pago',
       documentos };
@@ -286,11 +288,17 @@ export async function revisarReservaFiscal(id: string, revisao: Revisao) {
     const job = (await tx.get(ref)).data() as Trabalho | undefined;
     const reserva = (await tx.get(db.collection('reservas').doc(id))).data();
     if (!job || !reserva) throw new FiscalError('Reserva fiscal não encontrada.', 404);
-    if (job.estado !== 'pendencia' || job.lease || (job.operacoes?.length && job.processadaNaAgendaEm)) throw new FiscalError('A reserva já está em processamento.', 409);
+    if (reserva.status !== 'pago' || pagamentoDaReserva(reserva) !== job.pagamentoId) {
+      throw new FiscalError('Confira a situação da reserva e da cobrança vinculada antes de reavaliar.', 409);
+    }
     const campo = campoDaPendencia(job);
+    const conferindoVinculo = job.estado === 'aguardando' && job.brunchPendente === true && campo === 'vinculo';
+    if ((!conferindoVinculo && job.estado !== 'pendencia') || job.lease || (job.operacoes?.length && job.processadaNaAgendaEm)) {
+      throw new FiscalError('A reserva está sendo processada. Atualize a consulta para conferir a situação.', 409);
+    }
     if (Object.keys(revisao).some(key => key !== campo)) throw new FiscalError('Preencha somente o dado solicitado para esta reserva.');
     tx.update(ref, { estado: 'aguardando', revisao: { ...job.revisao, ...revisao }, motivo: FieldValue.delete(), pendencia: FieldValue.delete(),
-      tentativas: 0, proxima: Date.now(), atualizadoEm: Date.now() });
+      tentativas: conferindoVinculo && !revisao.vinculo ? job.tentativas ?? 0 : 0, proxima: Date.now(), atualizadoEm: Date.now() });
   });
   sinalizarPagamentoFiscal();
 }

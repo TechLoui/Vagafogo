@@ -707,6 +707,7 @@
 .fiscal-reserva-nota-acoes, .fiscal-reserva-estado { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .fiscal-reserva-estado, .fiscal-reserva-card > .fiscal-notice { margin: 10px 13px; }
 .fiscal-reserva-estado p { flex-basis: 100%; margin: 0; }
+.fiscal-reserva-review-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .fiscal-reserva-review { margin: 10px 13px 13px; border-top: 1px solid var(--f-border); padding-top: 9px; }
 .fiscal-reserva-review summary { cursor: pointer; font-weight: 650; color: var(--f-accent); }
 .fiscal-reserva-review summary .fiscal-glyph { display: inline; vertical-align: -.15em; }

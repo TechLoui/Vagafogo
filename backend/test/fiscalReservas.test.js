@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { competenciaNfseReserva, prepararReserva } = require('../dist/services/fiscalReservas');
+const { competenciaNfseReserva, prepararReserva, revisarReservaFiscal } = require('../dist/services/fiscalReservas');
 const { perfisFiscaisReserva, ratearComposicao } = require('../dist/services/fiscalReservaComposicao');
 const { chaveAgendaFiscal, horarioFiscalReserva, instanteFiscalReserva } = require('../dist/services/fiscalReservaAgenda');
 const { obterVinculoReserva, verificarPagamentoReserva } = require('../dist/services/fiscalReservaPagamento');
@@ -240,12 +240,18 @@ test('reserva paga emite no horário, preserva a nota autorizada e repara só o 
   dados.set(trilhaRef, { ...dados.get(trilhaRef), estado: 'autorizada', notaId: 'trilha-ja-autorizada' });
   await prepararReserva(id);
   assert.deepEqual(disparos, [trilhaId]);
-  t.mock.timers.setTime(dados.get(key).proxima);
+  await assert.rejects(revisarReservaFiscal(id, { competencia: '2026-12' }), /somente o dado solicitado/);
+  dados.get(`reservas/${id}`).status = 'cancelada';
+  await assert.rejects(revisarReservaFiscal(id, {}), /situação da reserva/);
+  dados.get(`reservas/${id}`).status = 'pago';
+  await revisarReservaFiscal(id, {});
+  assert.equal(dados.get(key).proxima, Date.now());
+  assert.equal(dados.get(key).tentativas, 1);
   await prepararReserva(id);
   assert.deepEqual(disparos, [trilhaId]);
   assert.equal(dados.get(key).proxima, Date.now() + 5 * 60_000);
   vinculoDisponivel = true;
-  t.mock.timers.setTime(dados.get(key).proxima);
+  await revisarReservaFiscal(id, {});
   await Promise.all([prepararReserva(id), prepararReserva(id)]);
   assert.deepEqual(disparos, [trilhaId, brunchId]);
   assert.equal(dados.get(trilhaRef).notaId, 'trilha-ja-autorizada');

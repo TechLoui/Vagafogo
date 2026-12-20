@@ -7,7 +7,7 @@ import { baixarDocumentoFiscal, verificarOperacaoFiscal, type FormatoFiscal, typ
 type ReservaFiscal = { id: string; pagoEm: number; estado: string; motivo?: string; nome: string; atividade: string;
   data: string; horario: string; centavos: number; forma: string; cancelada: boolean; documentos: OperacaoFiscal[];
   pendencia?: 'composicao' | 'competencia' | 'vinculo' | 'endereco'; parcelas?: { brunch: number; trilha: number };
-  agendadaPara?: number; brunchPendente?: boolean };
+  agendadaPara?: number; brunchPendente?: boolean; referenciaAsaas?: string };
 const situacoes: Record<string, string> = {
   aguardando: 'Em conferência', programada: 'Agendada', pendencia: 'Revisão necessária', pronta: 'Na fila', pronto: 'Na fila',
   enviando: 'Enviando', pendente: 'Aguardando autorização', autorizada: 'Autorizada', falhou: 'Falha no envio', rejeitada: 'Rejeitada',
@@ -29,33 +29,38 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
   const [autorizacao, setAutorizacao] = useState('');
   const [endereco, setEndereco] = useState<Record<string, string>>({});
   const pendencia = reserva.pendencia;
-  async function salvar(event: FormEvent) {
-    event.preventDefault();
+  async function reavaliar(dados: Record<string, unknown>) {
     if (salvando) return;
     setErro('');
     setSalvando(true);
     try {
       await request(`emissao/reservas/${reserva.id}/revisar`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...(pendencia === 'vinculo' && (instituicao || autorizacao) ? { instituicao, autorizacao } : {}),
-          ...(pendencia === 'competencia' && competencia ? { competencia } : {}),
-          ...(pendencia === 'endereco' && Object.values(endereco).some(Boolean) ? { endereco: { ...endereco, uf: 'GO' } } : {}) }) });
+        body: JSON.stringify(dados) });
       onDone();
     } catch (error) { setErro(error instanceof Error ? error.message : 'Não foi possível encaminhar a revisão.'); }
     finally { setSalvando(false); }
   }
+  function salvar(event: FormEvent) {
+    event.preventDefault();
+    void reavaliar({
+      ...(pendencia === 'vinculo' ? { instituicao, autorizacao } : {}),
+      ...(pendencia === 'competencia' && competencia ? { competencia } : {}),
+      ...(pendencia === 'endereco' && Object.values(endereco).some(Boolean) ? { endereco: { ...endereco, uf: 'GO' } } : {}),
+    });
+  }
   return <details className="fiscal-reserva-review">
     <summary><FiscalGlyph art="settings" /> Revisar emissão</summary>
     <form onSubmit={salvar}>
-      <p className="fiscal-help">O painel reaproveita os dados da reserva e do pagamento. Após resolver o aviso acima, selecione Reavaliar emissão.</p>
+      {pendencia !== 'vinculo' && <p className="fiscal-help">O painel reaproveita os dados da reserva e do pagamento. Após resolver o aviso acima, selecione Reavaliar emissão.</p>}
       {pendencia === 'competencia' && <fieldset className="fiscal-line">
         <legend>Competência da NFS-e</legend>
         <div className="fiscal-form-grid"><label>Competência confirmada pela contabilidade<input type="month" value={competencia} onChange={e => setCompetencia(e.target.value)} /></label></div>
       </fieldset>}
       {pendencia === 'vinculo' && <fieldset className="fiscal-line">
         <legend>Vínculo fiscal do pagamento do brunch</legend>
-        <p className="fiscal-help">Use o CNPJ da instituição de pagamento e o código de autorização informado pelo Asaas. Para consultar novamente, deixe os campos em branco.</p>
-        <div className="fiscal-form-grid"><label>CNPJ da instituição<input inputMode="numeric" maxLength={18} value={instituicao} onChange={e => setInstituicao(e.target.value)} /></label>
-          <label>Autorização da transação<input maxLength={32} value={autorizacao} onChange={e => setAutorizacao(e.target.value)} /></label></div>
+        <p className="fiscal-help">Preencha os dois campos quando o Asaas fornecer os dados oficiais desta cobrança.</p>
+        <div className="fiscal-form-grid"><label>CNPJ da instituição<input required inputMode="numeric" maxLength={18} value={instituicao} onChange={e => setInstituicao(e.target.value)} /></label>
+          <label>Código de autorização (cAut)<input required maxLength={32} value={autorizacao} onChange={e => setAutorizacao(e.target.value)} /></label></div>
       </fieldset>}
       {pendencia === 'endereco' && <fieldset className="fiscal-line">
         <legend>Endereço fiscal em Goiás</legend>
@@ -63,7 +68,12 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
           inputMode={key === 'codigo_municipio' || key === 'cep' ? 'numeric' : undefined} value={endereco[key] || ''} onChange={e => setEndereco(current => ({ ...current, [key]: e.target.value }))} /></label>)}</div>
       </fieldset>}
       {erro && <p className="fiscal-alert" role="alert">{erro}</p>}
-      <button className="fiscal-primary" type="submit" disabled={salvando}><FiscalGlyph art="refresh" /> {salvando ? 'Encaminhando…' : 'Reavaliar emissão'}</button>
+      <div className="fiscal-reserva-review-actions">
+        <button className="fiscal-primary" type="submit" disabled={salvando || (pendencia === 'vinculo' && (!instituicao.trim() || !autorizacao.trim()))}>
+          <FiscalGlyph art={pendencia === 'vinculo' ? 'edit' : 'refresh'} /> {salvando ? 'Encaminhando…' : pendencia === 'vinculo' ? 'Salvar vínculo e reavaliar' : 'Reavaliar emissão'}
+        </button>
+        {pendencia === 'vinculo' && <button type="button" onClick={() => void reavaliar({})} disabled={salvando}><FiscalGlyph art="refresh" /> Consultar Asaas</button>}
+      </div>
     </form>
   </details>;
 }
@@ -147,9 +157,12 @@ export function FiscalReservas({ request, podeRevisar, refresh, buscaInicial = '
         {(!reserva.documentos.length || reserva.estado === 'pendencia' || reserva.brunchPendente) && <div className="fiscal-reserva-estado">
           {reserva.brunchPendente && <strong>Brunch</strong>}{status(reserva.estado)}
           {reserva.motivo && (reserva.estado !== 'programada' || !reserva.agendadaPara) && <p>{reserva.motivo}</p>}
+          {reserva.referenciaAsaas && <p className="fiscal-reserva-codigo">Cobrança no Asaas <code>{reserva.referenciaAsaas}</code></p>}
           {!reserva.cancelada && reserva.brunchPendente && reserva.estado === 'aguardando' && reserva.pendencia === 'vinculo' && <p>Nova consulta ao Asaas agendada.</p>}
         </div>}
-        {podeRevisar && reserva.estado === 'pendencia' && !reserva.cancelada && <RevisarReserva key={reserva.pendencia} request={request} reserva={reserva} onDone={recarregar} />}
+        {podeRevisar && !reserva.cancelada && (reserva.estado === 'pendencia' ||
+          (reserva.estado === 'aguardando' && reserva.brunchPendente && reserva.pendencia === 'vinculo')) &&
+          <RevisarReserva key={reserva.pendencia} request={request} reserva={reserva} onDone={recarregar} />}
       </article>)}
     </div> : !erro && <div className="fiscal-empty"><FiscalGlyph art="reservations" /><h3>{filtro ? 'Reserva fiscal não encontrada' : 'Nenhuma reserva nesta consulta'}</h3>
       <p>{filtro ? 'Confira o código interno e se o pagamento entrou após a ativação do acompanhamento.' : 'Os novos pagamentos de reservas pelo Asaas aparecem aqui conforme são processados.'}</p></div>}
