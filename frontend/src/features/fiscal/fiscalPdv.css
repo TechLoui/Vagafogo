@@ -6,6 +6,7 @@
 .pdv-filtros label > img { width: 1rem; height: 1rem; vertical-align: middle; margin-inline-end: .25rem; }
 .pdv-filtros input, .pdv-filtros select, .pdv-campos input, .pdv-campos select, .pdv-qr input { width: 100%; min-width: 0; }
 .pdv-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 139px), 1fr)); gap: .7rem; padding: 0; margin: 0 0 .85rem; list-style: none; }
+.fiscal .pdv-grade:not(.pdv-grade-gestao) > li { display: block; padding: 0; border: 0; }
 .fiscal .pdv-grade:not(.pdv-grade-gestao) li > button { display: flex; align-items: stretch; flex-direction: column; padding: 0; overflow: hidden; width: 100%; height: 100%; min-height: 140px; text-align: left; gap: 0; color: #1d3126; }
 .pdv-foto { position: relative; display: grid; place-items: center; width: 100%; min-width: 0; max-width: 100%; background: #eceee1; overflow: hidden; aspect-ratio: 16 / 9; flex: none; }
 .pdv-foto img { display: block; height: 100%; width: 100%; object-fit: cover; }
@@ -24,7 +25,7 @@
 .pdv-carrinho h4 img { height: 1.5rem; width: 1.5rem; }
 .pdv-carrinho p { color: #536354; margin: 0; font-size: .88rem; }
 .pdv-carrinho ul, .pdv-recentes ul { list-style: none; padding: 0; margin: 0; max-height: 350px; overflow: auto; }
-.pdv-carrinho li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .35rem; padding: .5rem 0; border-bottom: 1px solid #dfe4d7; }
+.fiscal .pdv-carrinho > ul > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .35rem; padding: .5rem 0; border-bottom: 1px solid #dfe4d7; }
 .pdv-carrinho li strong, .pdv-carrinho li small { display: block; overflow-wrap: anywhere; }
 .pdv-carrinho li small { color: #556354; font-size: .76rem; }
 .pdv-carrinho li > div:last-child { display: flex; gap: .35rem; align-items: center; }
@@ -55,7 +56,7 @@
 .pdv-editor-foto .pdv-foto { border-radius: .65rem; }
 .pdv-editor-foto input { max-width: 100%; }
 .pdv-grade-gestao { grid-template-columns: repeat(auto-fill, minmax(min(100%, 235px), 1fr)); }
-.pdv-grade-gestao li { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: center; gap: .5rem; padding: .5rem; border: 1px solid #dedfcf; border-radius: .75rem; }
+.fiscal .pdv-grade-gestao > li { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: center; gap: .5rem; padding: .5rem; border: 1px solid #dedfcf; border-radius: .75rem; }
 .pdv-grade-gestao li > div { display: grid; gap: .3rem; line-height: 1.18; overflow-wrap: anywhere; }
 .pdv-grade-gestao .pdv-foto { border-radius: .45rem; aspect-ratio: 1; }
 @media (max-width: 680px) {
