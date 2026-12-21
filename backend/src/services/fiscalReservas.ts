@@ -3,7 +3,8 @@ import { FieldPath, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { digits, FiscalError, montarDocumento, safeId, str, validarEndereco, type Preferencias } from './fiscalDocument';
 import { configFiscal, configRef, dbFiscal, esperaSaldoFiscal, lerConfig, operacaoPublica, operacoesDaReserva, podeCorrigirPresencaReserva,
   podeRetomarSaldoReserva, processarOperacaoFiscal, prontidaoDocumento, SaldoFiscalInsuficiente } from './fiscalWorkflow';
-import { centavosDaReserva, mensagemAsaasAnterior, obterVinculoReserva, pagamentoDaReserva, verificarPagamentoReserva } from './fiscalReservaPagamento';
+import { centavosDaReserva, cnpjAsaas, mensagemAsaasAnterior, obterVinculoReserva, pagamentoDaReserva, referenciaAsaasFiscal,
+  verificarPagamentoReserva } from './fiscalReservaPagamento';
 import { chaveComposicaoFiscal, idsDaReserva, itensFiscaisBrunch, motivoComposicao, resolverParcelasReserva } from './fiscalReservaComposicao';
 import { chaveAgendaFiscal, diaDaAgendaFiscal, horarioFiscalReserva, instanteFiscalReserva } from './fiscalReservaAgenda';
 
@@ -16,7 +17,8 @@ const dataHoraLocal = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_
 const motivoRateioAntigo = 'Informe a parcela da trilha conforme o rateio aprovado. O restante será lançado no brunch.';
 const motivoVinculoAntigo = 'Informe o CNPJ da instituição e a autorização do comprovante em Revisar.';
 const motivoVinculoLegado = 'O Asaas confirmou o pagamento, mas não retornou os dados do comprovante exigidos para a nota do brunch.';
-const motivoVinculoBrunch = 'Pagamento confirmado. A nota do brunch aguarda o CNPJ da instituição de pagamento e o código de autorização da transação no Asaas.';
+const motivoVinculoBrunchAntigo = 'Pagamento confirmado. A nota do brunch aguarda o CNPJ da instituição de pagamento e o código de autorização da transação no Asaas.';
+const motivoVinculoBrunch = 'Pagamento confirmado. A nota do brunch aguarda o identificador fiscal do pagamento no Asaas.';
 const intervalosVinculo = [2, 5, 15, 60];
 const motivosReavaliaveis = [motivoRateioAntigo, mensagemAsaasAnterior, motivoVinculoAntigo, motivoVinculoLegado];
 const motivoEndereco = 'Preencha o endereço fiscal, incluindo município e código IBGE.';
@@ -59,7 +61,9 @@ async function prepararDocumentos(trabalho: Trabalho, reserva: Record<string, an
     const pagamento = formas[pago.billingType as keyof typeof formas];
     if (!pagamento) throw new FiscalError('Confira a forma de pagamento usada no brunch.');
     const modelo = comprador.documento.length === 14 ? 'nfe' : 'nfce';
-    const vinculo = pagamento === 'boleto' ? undefined : trabalho.revisao?.vinculo ?? await obterVinculoReserva(trabalho.pagamentoId, pago).catch(error => {
+    const revisao = trabalho.revisao?.vinculo;
+    const manual = /^pay_/i.test(revisao?.autorizacao ?? '') ? undefined : revisao;
+    const vinculo = pagamento === 'boleto' ? undefined : manual ?? await obterVinculoReserva(trabalho.pagamentoId, pago).catch(error => {
       if (!(error instanceof FiscalError) || error.status < 500) throw error;
       return undefined;
     });
@@ -123,7 +127,9 @@ export async function prepararReserva(id: string, agendaAtual?: string, recupera
     const agora = Date.now();
     if (!job) return;
     const agendaMudou = agendaAtual !== undefined && agendaAtual !== job.agendaChave;
-    const reavaliar = !job.lease && job.motivo !== undefined && motivosReavaliaveis.includes(job.motivo);
+    const recuperarVinculoNaVisita = agendaAtual !== undefined && agendaAtual === job.agendaChave
+      && job.estado === 'pendencia' && job.motivo === motivoVinculoBrunchAntigo;
+    const reavaliar = !job.lease && (recuperarVinculoNaVisita || (job.motivo !== undefined && motivosReavaliaveis.includes(job.motivo)));
     const devida = job.proxima !== undefined && job.proxima <= agora;
     if (job.lease && Number(job.proxima) > agora) return;
     const correcoes = job.operacoes?.length && (recuperarSaldo || (!job.processadaNaAgendaEm && (devida || (agendaMudou && ['programada','enviada'].includes(job.estado)))))
@@ -269,7 +275,7 @@ export async function prepararReserva(id: string, agendaAtual?: string, recupera
 
 function campoDaPendencia(data: Trabalho): Pendencia | undefined {
   if (data.pendencia) return data.pendencia;
-  if (data.motivo === motivoVinculoAntigo || data.motivo === motivoVinculoLegado) return 'vinculo';
+  if (data.motivo === motivoVinculoAntigo || data.motivo === motivoVinculoLegado || data.motivo === motivoVinculoBrunchAntigo) return 'vinculo';
   if (data.motivo === motivoEndereco) return 'endereco';
   if (data.motivo === motivoCompetencia) return 'competencia';
   return undefined;
@@ -296,7 +302,8 @@ export async function listarReservasFiscais(antes: number, id?: string) {
     return { id: doc.id, pagoEm: data.pagoEm, estado: reavaliando ? 'aguardando' : data.estado,
       motivo: reavaliando ? undefined : data.motivo ?? (agendamento && !documentos.length ? `Emissão programada para ${agendamento}.` : undefined),
       pendencia, parcelas: data.parcelas, agendadaPara: data.agendadaPara, brunchPendente: data.brunchPendente === true,
-      ...(pendencia === 'vinculo' && safeId(data.pagamentoId) && data.pagamentoId.startsWith('pay_') ? { referenciaAsaas: data.pagamentoId } : {}),
+      ...(pendencia === 'vinculo' && safeId(data.pagamentoId) && data.pagamentoId.startsWith('pay_')
+        ? { referenciaAsaas: data.pagamentoId, instituicaoAsaas: cnpjAsaas } : {}),
       nome: str(reserva?.nome), atividade: str(reserva?.atividade), data: str(reserva?.data, 10), horario: str(reserva?.horario, 15),
       centavos: centavosDaReserva(reserva?.valor), forma: str(reserva?.formaPagamento, 24), cancelada: reserva?.status !== 'pago',
       documentos };
@@ -321,6 +328,11 @@ export async function revisarReservaFiscal(id: string, revisao: Revisao) {
       throw new FiscalError('A reserva está sendo processada. Atualize a consulta para conferir a situação.', 409);
     }
     if (Object.keys(revisao).some(key => key !== campo)) throw new FiscalError('Preencha somente o dado solicitado para esta reserva.');
+    const codigo = revisao.vinculo?.autorizacao;
+    if (codigo && /^pay_/i.test(codigo)) {
+      if (!referenciaAsaasFiscal(codigo) || codigo !== job.pagamentoId) throw new FiscalError('Use a referência Asaas da própria reserva.');
+      if (reserva.formaPagamento === 'PIX') throw new FiscalError('Para Pix, informe o identificador da transação do comprovante.');
+    }
     tx.update(ref, { estado: 'aguardando', revisao: { ...job.revisao, ...revisao }, motivo: FieldValue.delete(), pendencia: FieldValue.delete(),
       tentativas: conferindoVinculo && !revisao.vinculo ? job.tentativas ?? 0 : 0, proxima: Date.now(), atualizadoEm: Date.now() });
   });

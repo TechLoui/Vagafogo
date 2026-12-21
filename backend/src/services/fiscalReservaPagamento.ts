@@ -1,9 +1,12 @@
 import { digits, documentoValido, FiscalError, safeId, str } from './fiscalDocument';
 
-// Instituição de pagamento que processa o Pix gerado pelo checkout Asaas.
-const cnpjAsaas = '19540550000121';
+export const cnpjAsaas = '19540550000121';
 export const mensagemAsaasAnterior = 'Não foi possível verificar a cobrança no Asaas.';
 type PagamentoConfirmado = { centavos: number; billingType: string; pixTransaction?: string };
+const pagamentoAsaasPorCartao = (forma: string) => forma === 'CREDIT_CARD' || forma === 'DEBIT_CARD';
+export const referenciaAsaasFiscal = (valor: unknown): valor is string => typeof valor === 'string' && /^pay_[a-zA-Z0-9_-]{1,28}$/.test(valor);
+const autorizacaoValida = (codigo: string) => /^[A-Za-z0-9_-]{1,32}$/.test(codigo) && !/^\d{13,19}$/.test(codigo);
+const cnpjValido = (cnpj: string) => cnpj.length === 14 && documentoValido(cnpj);
 
 class ConsultaAsaasFiscalError extends FiscalError {
   constructor(readonly httpStatus: number | undefined, mensagem: string) {
@@ -44,6 +47,7 @@ export async function verificarPagamentoReserva(id: string, reserva: Record<stri
 
 export async function obterVinculoReserva(pagamentoId: string, pago: PagamentoConfirmado) {
   const pix = pago.billingType === 'PIX';
+  if (!pix && !pagamentoAsaasPorCartao(pago.billingType)) return;
   const mensagem = 'O Asaas confirmou o pagamento, mas a consulta ao comprovante está indisponível.';
   let erroTemporario: FiscalError | undefined;
   const consultar = (path: string) => consultarAsaasFiscal(path, mensagem).catch(error => {
@@ -55,8 +59,9 @@ export async function obterVinculoReserva(pagamentoId: string, pago: PagamentoCo
   const meio = pix ? info?.pix : info?.creditCard;
   let cnpj = digits(meio?.cnpjCredenciadora || meio?.acquirerCnpj);
   let autorizacao = str(pix ? meio?.endToEndIdentifier : meio?.authorizationCode, 33);
+  const endToEndValido = (codigo: string) => /^E[A-Za-z0-9]{31}$/.test(codigo);
   if (pix) {
-    if (!/^E[A-Za-z0-9]{31}$/.test(autorizacao) && pago.pixTransaction) {
+    if (!endToEndValido(autorizacao) && pago.pixTransaction) {
       const transacao = await consultar(`pix/transactions/${pago.pixTransaction}`);
       if (transacao?.id === pago.pixTransaction && transacao.payment === pagamentoId && transacao.status === 'DONE'
         && centavosDaReserva(transacao.value) === pago.centavos && !Number(transacao.refundedValue || 0)) {
@@ -64,10 +69,14 @@ export async function obterVinculoReserva(pagamentoId: string, pago: PagamentoCo
         cnpj = digits(transacao.cnpjCredenciadora || transacao.acquirerCnpj) || cnpj;
       }
     }
-    if (/^E[A-Za-z0-9]{31}$/.test(autorizacao)) cnpj ||= cnpjAsaas;
+    if (!endToEndValido(autorizacao)) {
+      if (erroTemporario) throw erroTemporario;
+      return;
+    }
+  } else if (!autorizacaoValida(autorizacao) || (/^pay_/i.test(autorizacao) && autorizacao !== pagamentoId)) {
+    // A reserva já teve a cobrança, o valor e a confirmação validados no Asaas.
+    if (!referenciaAsaasFiscal(pagamentoId)) return;
+    autorizacao = pagamentoId;
   }
-  if (cnpj.length === 14 && documentoValido(cnpj) && /^[A-Za-z0-9_-]{1,32}$/.test(autorizacao) && !/^\d{13,19}$/.test(autorizacao)) {
-    return { cnpj, autorizacao };
-  }
-  if (erroTemporario) throw erroTemporario;
+  return { cnpj: cnpjValido(cnpj) ? cnpj : cnpjAsaas, autorizacao };
 }

@@ -87,6 +87,23 @@ test('recupera o comprovante Pix pela transação vinculada quando a consulta de
   assert.equal(await obterVinculoReserva('pay_correto', pago), undefined);
 });
 
+test('prefere a autorização de cartão e usa a cobrança confirmada como referência na ausência dela', async t => {
+  const antes = process.env.ASAAS_API_KEY;
+  process.env.ASAAS_API_KEY = 'fixture';
+  t.after(() => { if (antes === undefined) delete process.env.ASAAS_API_KEY; else process.env.ASAAS_API_KEY = antes; });
+  let dados = { authorizationCode: 'AUTH-REAL', acquirerCnpj: '11222333000181' };
+  t.mock.method(global, 'fetch', async url => {
+    assert.match(url, /\/payments\/pay_[-\w]+\/billingInfo$/);
+    return Response.json({ creditCard: dados });
+  });
+  const pago = { centavos: 26000, billingType: 'CREDIT_CARD' };
+  assert.deepEqual(await obterVinculoReserva('pay_correto', pago), { cnpj: '11222333000181', autorizacao: 'AUTH-REAL' });
+  dados = { authorizationCode: 'pay_outra_cobranca', acquirerCnpj: '', creditCardToken: 'token-sem-vinculo' };
+  assert.deepEqual(await obterVinculoReserva('pay_correto', pago), { cnpj: '19540550000121', autorizacao: 'pay_correto' });
+  assert.equal(await obterVinculoReserva('pay_correto', { ...pago, billingType: 'PIX' }), undefined);
+  assert.equal(await obterVinculoReserva('pay_' + 'a'.repeat(29), pago), undefined);
+});
+
 test('repetições da cobrança e troca de modelo de produto mantêm uma referência por parcela', () => {
   const db = { collection: name => ({ doc: id => ({ id, name }) }) };
   const configurar = (produto, cobranca) => operacoesDaReserva(db, 'reserva-exemplo', [
@@ -168,14 +185,12 @@ test('reserva paga emite no horário, preserva a nota autorizada e repara só o 
   Object.assign(process.env, { ASAAS_API_KEY: 'fixture', NOTAS_DEV_API_KEY: 'fixture', NOTAS_DEV_EMPRESA_ID: 'fixture' });
   t.after(() => { for (const [campo, valor] of Object.entries(antes)) { if (valor === undefined) delete process.env[campo]; else process.env[campo] = valor; } });
   let meio = 'PIX';
-  let vinculoDisponivel = false;
+  let pixDisponivel = true;
   t.mock.method(global, 'fetch', async url => {
     if (url.endsWith('/payments/pay_exemplo')) return Response.json({ id: 'pay_exemplo', externalReference: id, status: 'RECEIVED', value: dados.get(`reservas/${id}`).valor, billingType: meio });
     if (url.endsWith('/billingInfo')) return meio === 'PIX'
-      ? Response.json({ pix: { endToEndIdentifier: 'E0000000000000000000000000000123', cnpjCredenciadora: '11222333000181' } })
-      : Response.json({ creditCard: vinculoDisponivel
-        ? { authorizationCode: 'AUTH-REAL', acquirerCnpj: '11222333000181' }
-        : { creditCardNumber: '9999', creditCardBrand: 'VISA', creditCardToken: 'token-sem-vinculo' } });
+      ? Response.json(pixDisponivel ? { pix: { endToEndIdentifier: 'E0000000000000000000000000000123', cnpjCredenciadora: '11222333000181' } } : {})
+      : Response.json({ creditCard: { creditCardNumber: '9999', creditCardBrand: 'VISA', creditCardToken: 'token-sem-vinculo' } });
     if (url.endsWith('/certificado')) return Response.json({ certificado: { definido: true, status: 'ok' } });
     if (url.endsWith('/prontidao')) return Response.json({ prontidao: { pronto: true } });
     if (url.endsWith('/emitente')) return Response.json({ emitente: { ie: '123', uf: 'GO', crt: 1, csc_definido: true,
@@ -249,13 +264,13 @@ test('reserva paga emite no horário, preserva a nota autorizada e repara só o 
   assert.equal(dados.get(key).estado, 'pendencia');
   assert.deepEqual(disparos, [brunchId]);
 
-  // A cobrança por cartão continua válida mesmo quando o comprovante só traz metadados do cartão.
+  // A trilha segue enquanto o comprovante do Pix ainda está indisponível.
   dados.delete(trilhaRef);
   dados.delete(brunchRef);
   dados.get(`reservas/${id}`).status = 'pago';
   dados.set(key, { pagamentoId: 'pay_exemplo', estado: 'pendencia', pendencia: 'vinculo',
     motivo: 'O Asaas confirmou o pagamento, mas não retornou os dados do comprovante exigidos para a nota do brunch.' });
-  meio = 'CREDIT_CARD';
+  pixDisponivel = false;
   disparos.length = 0;
   await Promise.all([prepararReserva(id), prepararReserva(id)]);
   assert.deepEqual(disparos, [trilhaId]);
@@ -268,6 +283,7 @@ test('reserva paga emite no horário, preserva a nota autorizada e repara só o 
   await prepararReserva(id);
   assert.deepEqual(disparos, [trilhaId]);
   await assert.rejects(revisarReservaFiscal(id, { competencia: '2026-12' }), /somente o dado solicitado/);
+  await assert.rejects(revisarReservaFiscal(id, { vinculo: { cnpj: '19540550000121', autorizacao: 'pay_outro' } }), /própria reserva/);
   dados.get(`reservas/${id}`).status = 'cancelada';
   await assert.rejects(revisarReservaFiscal(id, {}), /situação da reserva/);
   dados.get(`reservas/${id}`).status = 'pago';
@@ -277,12 +293,12 @@ test('reserva paga emite no horário, preserva a nota autorizada e repara só o 
   await prepararReserva(id);
   assert.deepEqual(disparos, [trilhaId]);
   assert.equal(dados.get(key).proxima, Date.now() + 5 * 60_000);
-  vinculoDisponivel = true;
+  pixDisponivel = true;
   await revisarReservaFiscal(id, {});
   await Promise.all([prepararReserva(id), prepararReserva(id)]);
   assert.deepEqual(disparos, [trilhaId, brunchId]);
   assert.equal(dados.get(trilhaRef).notaId, 'trilha-ja-autorizada');
-  assert.equal(dados.get(brunchRef).doc.payload.pagamentos[0].cartao.autorizacao, 'AUTH-REAL');
+  assert.equal(dados.get(brunchRef).doc.payload.pagamentos[0].cartao.autorizacao, 'E0000000000000000000000000000123');
   assert.equal(dados.get(key).brunchPendente, undefined);
   assert.deepEqual(dados.get(key).operacoes, [trilhaId, brunchId]);
   assert.deepEqual(dados.get(brunchRef).doc.payload.itens.map(({ quantidade, valor_unitario }) => ({ quantidade, valor_unitario })), [
@@ -291,12 +307,17 @@ test('reserva paga emite no horário, preserva a nota autorizada e repara só o 
 
   dados.delete(brunchRef);
   disparos.length = 0;
-  dados.set(key, { pagamentoId: 'pay_exemplo', estado: 'programada', proxima: Date.now() });
+  meio = 'CREDIT_CARD';
   const antiga = dados.get(`reservas/${id}`);
-  dados.set(`reservas/${id}`, { ...antiga, atividade: 'Brunch Gastronômico', valor: 260, pacoteIds: ['brunch'],
-    gruposParticipacao: [{ tipo: 'pacote', refId: 'brunch', pacoteIds: ['brunch'], participantes: 2, participantesPorTipo: { adulto: 2 } }] });
-  await prepararReserva(id);
+  const pagaCartao = { ...antiga, atividade: 'Brunch Gastronômico', valor: 260, pacoteIds: ['brunch'],
+    gruposParticipacao: [{ tipo: 'pacote', refId: 'brunch', pacoteIds: ['brunch'], participantes: 2, participantesPorTipo: { adulto: 2 } }] };
+  const chaveAgenda = chaveAgendaFiscal(pagaCartao);
+  dados.set(`reservas/${id}`, pagaCartao);
+  dados.set(key, { pagamentoId: 'pay_exemplo', estado: 'pendencia', pendencia: 'vinculo', agendaChave: chaveAgenda,
+    motivo: 'Pagamento confirmado. A nota do brunch aguarda o CNPJ da instituição de pagamento e o código de autorização da transação no Asaas.' });
+  await Promise.all([prepararReserva(id, chaveAgenda), prepararReserva(id, chaveAgenda)]);
   assert.deepEqual(disparos, [brunchId]);
+  assert.deepEqual(dados.get(brunchRef).doc.payload.pagamentos[0].cartao, { integracao: 1, cnpj_credenciadora: '19540550000121', autorizacao: 'pay_exemplo' });
   assert.deepEqual(dados.get(brunchRef).doc.payload.itens.map(({ quantidade, valor_unitario, valor_total }) => ({ quantidade, valor_unitario, valor_total })), [
     { quantidade: 2, valor_unitario: '130.00', valor_total: '260.00' },
   ]);

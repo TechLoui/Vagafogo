@@ -148,7 +148,8 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
         pagoEm: Date.UTC(2026, 11, 19, 15), centavos: 4000, forma: 'PIX', estado: 'enviada',
         documentos: [{ id: 'reserva-nfse', notaId: '1138', centavos: 4000, modelo: 'nfse', estado: 'autorizada' }] },
       { id: 'reserva-combo', atividade: 'Brunch + Trilha', nome: 'Equipe de teste', pagoEm: Date.UTC(2026, 11, 19, 15), centavos: 16000,
-        forma: 'PIX', estado: 'aguardando', pendencia: 'vinculo', motivo: 'O Asaas não retornou os dados do comprovante.', referenciaAsaas: 'pay_fixture',
+        forma: 'CREDIT_CARD', estado: 'aguardando', pendencia: 'vinculo', motivo: 'O Asaas não retornou os dados do comprovante.',
+        referenciaAsaas: 'pay_fixture', instituicaoAsaas: '19540550000121',
         parcelas: { brunch: 12235, trilha: 3765 }, brunchPendente: true,
         documentos: [{ id: 'combo-trilha', notaId: '1138', centavos: 3765, modelo: 'nfse', estado: 'autorizada' }] }];
       return Response.json({ reservas: requestUrl.searchParams.has('id') ? reservas.filter(item => item.id === requestUrl.searchParams.get('id')) : reservas });
@@ -332,7 +333,10 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.match(text(), /O Asaas não retornou os dados do comprovante/);
     assert.match(text(), /R\$\s*122,35/);
     assert.doesNotMatch(text(), /Parcela da trilha|Competência da NFS-e|Endereço fiscal em Goiás/);
-    assert.equal(button('Salvar vínculo e reavaliar').props.disabled, true);
+    assert.equal(button('Salvar vínculo e reavaliar').props.disabled, false);
+    const revisaoVinculo = view.root.findAllByType('form').find(form => form.findAllByType('input').some(input => input.props.value === 'pay_fixture'));
+    assert.ok(revisaoVinculo.findAllByType('input').some(input => input.props.value === '19.540.550/0001-21'));
+    await act(async () => revisaoVinculo.props.onSubmit({ preventDefault() {} }));
     await act(async () => button('Consultar Asaas').props.onClick());
     assert.ok(calls.some(url => url.endsWith('/reserva-combo/revisar')));
     await act(async () => view.root.findByProps({ placeholder: 'Cole o código da reserva' }).props.onChange({ target: { value: 'reserva-autorizada' } }));

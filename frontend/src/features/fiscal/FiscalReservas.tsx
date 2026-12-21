@@ -7,7 +7,7 @@ import { baixarDocumentoFiscal, verificarOperacaoFiscal, type FormatoFiscal, typ
 type ReservaFiscal = { id: string; pagoEm: number; estado: string; motivo?: string; nome: string; atividade: string;
   data: string; horario: string; centavos: number; forma: string; cancelada: boolean; documentos: OperacaoFiscal[];
   pendencia?: 'composicao' | 'competencia' | 'vinculo' | 'endereco'; parcelas?: { brunch: number; trilha: number };
-  agendadaPara?: number; brunchPendente?: boolean; referenciaAsaas?: string };
+  agendadaPara?: number; brunchPendente?: boolean; referenciaAsaas?: string; instituicaoAsaas?: string };
 const situacoes: Record<string, string> = {
   aguardando: 'Em conferência', programada: 'Agendada', pendencia: 'Revisão necessária', pronta: 'Na fila', pronto: 'Na fila',
   enviando: 'Enviando', pendente: 'Aguardando autorização', autorizada: 'Autorizada', falhou: 'Falha no envio', rejeitada: 'Rejeitada',
@@ -25,8 +25,12 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [competencia, setCompetencia] = useState('');
-  const [instituicao, setInstituicao] = useState('');
-  const [autorizacao, setAutorizacao] = useState('');
+  const cnpjPadrao = reserva.instituicaoAsaas?.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5') ?? '';
+  const cartao = reserva.forma === 'CREDIT_CARD' || reserva.forma === 'DEBIT_CARD';
+  const referencia = reserva.referenciaAsaas ?? '';
+  const codigoPadrao = cartao && referencia.length <= 32 ? referencia : '';
+  const [instituicao, setInstituicao] = useState(cnpjPadrao);
+  const [autorizacao, setAutorizacao] = useState(codigoPadrao);
   const [endereco, setEndereco] = useState<Record<string, string>>({});
   const pendencia = reserva.pendencia;
   async function reavaliar(dados: Record<string, unknown>) {
@@ -42,8 +46,9 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
   }
   function salvar(event: FormEvent) {
     event.preventDefault();
+    const mesmosDados = instituicao === cnpjPadrao && autorizacao === codigoPadrao;
     void reavaliar({
-      ...(pendencia === 'vinculo' ? { instituicao, autorizacao } : {}),
+      ...(pendencia === 'vinculo' && !mesmosDados ? { instituicao, autorizacao } : {}),
       ...(pendencia === 'competencia' && competencia ? { competencia } : {}),
       ...(pendencia === 'endereco' && Object.values(endereco).some(Boolean) ? { endereco: { ...endereco, uf: 'GO' } } : {}),
     });
@@ -58,7 +63,8 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
       </fieldset>}
       {pendencia === 'vinculo' && <fieldset className="fiscal-line">
         <legend>Vínculo fiscal do pagamento do brunch</legend>
-        <p className="fiscal-help">Preencha os dois campos quando o Asaas fornecer os dados oficiais desta cobrança.</p>
+        <p className="fiscal-help">{cartao ? 'O painel consulta a autorização do Asaas primeiro. Quando ela está indisponível, usa a referência da cobrança desta reserva.'
+          : 'Para Pix, o painel consulta o identificador da transação no comprovante do Asaas.'}</p>
         <div className="fiscal-form-grid"><label>CNPJ da instituição<input required inputMode="numeric" maxLength={18} value={instituicao} onChange={e => setInstituicao(e.target.value)} /></label>
           <label>Código de autorização (cAut)<input required maxLength={32} value={autorizacao} onChange={e => setAutorizacao(e.target.value)} /></label></div>
       </fieldset>}
@@ -157,7 +163,7 @@ export function FiscalReservas({ request, podeRevisar, refresh, buscaInicial = '
         {(!reserva.documentos.length || reserva.estado === 'pendencia' || reserva.brunchPendente) && <div className="fiscal-reserva-estado">
           {reserva.brunchPendente && <strong>Brunch</strong>}{status(reserva.estado)}
           {reserva.motivo && (reserva.estado !== 'programada' || !reserva.agendadaPara) && <p>{reserva.motivo}</p>}
-          {reserva.referenciaAsaas && <p className="fiscal-reserva-codigo">Cobrança no Asaas <code>{reserva.referenciaAsaas}</code></p>}
+          {reserva.referenciaAsaas && <p className="fiscal-reserva-codigo">Referência da cobrança no Asaas <code>{reserva.referenciaAsaas}</code></p>}
           {!reserva.cancelada && reserva.brunchPendente && reserva.estado === 'aguardando' && reserva.pendencia === 'vinculo' && <p>Nova consulta ao Asaas agendada.</p>}
         </div>}
         {podeRevisar && !reserva.cancelada && (reserva.estado === 'pendencia' ||
