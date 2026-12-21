@@ -32,7 +32,7 @@ export function useCatalogoPdv(request: FiscalRequest, revisao = 0) {
   return { produtos, setProdutos, erro, carregando };
 }
 
-export function FotoPdv({ item, request, previa }: { item: ProdutoPdv; request: FiscalRequest; previa?: string | null }) {
+export function FotoPdv({ item, request, previa, rotuloSemFoto }: { item: ProdutoPdv; request: FiscalRequest; previa?: string | null; rotuloSemFoto?: string }) {
   const [url, setUrl] = useState('');
   useEffect(() => {
     setUrl('');
@@ -48,8 +48,10 @@ export function FotoPdv({ item, request, previa }: { item: ProdutoPdv; request: 
   const foto = previa === undefined ? url : previa;
   const palavras = item.descricao.trim().split(/\s+/);
   const iniciais = palavras.length > 1 ? palavras.slice(0, 2).map(palavra => palavra[0]).join('') : palavras[0].slice(0, 2);
+  const codigo = item.codigo.trim();
+  const identificador = rotuloSemFoto ?? (/^[\da-z]{1,4}$/i.test(codigo) ? codigo : iniciais);
   return <span className="pdv-foto" data-perfil={item.perfil} aria-hidden="true">
-    {foto ? <img src={foto} alt="" loading="lazy" decoding="async" /> : <span className="pdv-foto-iniciais">{iniciais || '—'}</span>}
+    {foto ? <img src={foto} alt="" loading="lazy" decoding="async" /> : <span className="pdv-foto-identificador">{identificador || '—'}</span>}
   </span>;
 }
 

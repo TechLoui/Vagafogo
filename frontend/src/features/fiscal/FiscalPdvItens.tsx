@@ -64,7 +64,7 @@ function BrunchNoCatalogo({ categorias, quantidades, podeAdicionar, editar, requ
   const selecionado = categorias.find(item => item.codigo === codigo);
   const quantidade = selecionado ? quantidades.get(selecionado.codigo) ?? 0 : 0;
   return <li className="pdv-linha-catalogo pdv-linha-brunch" data-na-compra={quantidade > 0}>
-    <FotoPdv item={categorias[0]} request={request} />
+    <FotoPdv item={categorias[0]} request={request} rotuloSemFoto="BR" />
     <div className="pdv-linha-descricao"><strong>Brunch</strong>
       <div className="pdv-brunch-escolha">
         <select aria-label="Escolher categoria do brunch" value={selecionado?.codigo ?? ''} onChange={event => {
@@ -97,7 +97,7 @@ function FiltroCatalogo({ perfil, alterar }: { perfil: PerfilCatalogo; alterar: 
   }} onKeyDown={event => { if (event.key === 'Escape' && menu.current?.open) fechar(); }}>
     <summary ref={gatilho} aria-label={`Filtrar catálogo por tipo, ${nomeFiltro(perfil)}`}>
       <FiscalGlyph art="filter" />
-      <span>{nomeFiltro(perfil)}</span><span className="pdv-seta-select" aria-hidden="true" />
+      <span>{perfil === 'todos' ? 'Todos' : nomeFiltro(perfil)}</span><span className="pdv-seta-select" aria-hidden="true" />
     </summary>
     <div className="pdv-filtro-opcoes" aria-label="Tipos de item">{filtrosCatalogo.map(opcao => <button type="button" key={opcao}
       aria-label={`Filtrar: ${nomeFiltro(opcao)}`} aria-pressed={opcao === perfil} onClick={() => { alterar(opcao); fechar(); }}>

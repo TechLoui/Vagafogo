@@ -622,6 +622,7 @@
 .fiscal.fiscal-portal .fiscal-portal-nav .fiscal-submenu > button { min-height: 37px; padding-block: 3px; padding-left: 12px; }
 .fiscal-submenu > button > img { width: 29px; height: 29px; }
 @media (min-width: 960px) {
+  .fiscal.fiscal-portal[data-painel-fiscal] .fiscal-portal-nav .fiscal-menu-group-toggle { gap: 5px; }
   .fiscal.fiscal-portal[data-painel-fiscal] .fiscal-submenu > button { gap: 7px; padding-left: 7px; font-size: .84rem; }
 }
 @media (prefers-reduced-motion: reduce) {

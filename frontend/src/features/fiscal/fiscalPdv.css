@@ -28,7 +28,7 @@
 .pdv-filtros { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, .42fr); gap: .7rem; margin: .65rem 0 .9rem; }
 .pdv-filtros label > img { width: 1rem; height: 1rem; vertical-align: middle; margin-inline-end: .25rem; }
 .pdv-filtros input, .pdv-filtros select, .pdv-campos input, .pdv-campos select, .pdv-qr input { width: 100%; min-width: 0; }
-.pdv-filtros-caixa { display: grid; grid-template-columns: minmax(0, 1fr) minmax(137px, .48fr); gap: .5rem; }
+.pdv-filtros-caixa { display: grid; grid-template-columns: minmax(0, 1fr) minmax(119px, .48fr); gap: .5rem; }
 .fiscal .pdv-filtros-caixa :is(.pdv-busca-caixa, summary) { display: flex; align-items: center; gap: .42rem; height: 42px; min-width: 0; padding: 0 .55rem; background: #fffef9; border: 1px solid #d5dacb; border-radius: .65rem; }
 .pdv-busca-caixa > .fiscal-glyph { flex: none; width: 18px; height: 18px; object-fit: contain; }
 .fiscal .pdv-busca-caixa input { flex: 1; width: 100%; min-height: 0; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font: inherit; font-size: .86rem; }
@@ -104,7 +104,7 @@
 .pdv-foto { position: relative; display: grid; place-items: center; width: 100%; min-width: 0; max-width: 100%; background: #eceee1; overflow: hidden; aspect-ratio: 16 / 9; flex: none; }
 .pdv-foto img { display: block; height: 100%; width: 100%; object-fit: cover; }
 .pdv-foto > img:not([aria-hidden="true"]) { position: absolute; inset: 0; }
-.pdv-foto-iniciais { color: #3f5543; font-size: .79rem; font-weight: 750; letter-spacing: .035em; text-transform: uppercase; }
+.pdv-foto-identificador { color: #3f5543; font-size: .74rem; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: .02em; text-transform: uppercase; }
 .pdv-foto[data-perfil="trilha"] { background: #dbe6d5; }
 .pdv-foto[data-perfil="brunch"] { background: #eee2c9; }
 .pdv-grade-gestao small { font-size: .76rem; font-weight: 600; color: #536354; }
