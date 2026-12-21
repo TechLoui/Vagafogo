@@ -5,7 +5,7 @@ import { FotoPdv, moedaPdv, normalizarBusca, perfisPdv, type ProdutoPdv } from '
 
 export type LinhaPdv = { item: ProdutoPdv; quantidade: number };
 type EditarQuantidade = (item: ProdutoPdv, delta: number) => void;
-const ALTURA_LINHA = 58;
+const ALTURA_LINHA = 52;
 
 function usePaginacao(total: number, busca = '') {
   const lista = useRef<HTMLDivElement>(null);
@@ -90,13 +90,15 @@ export function CatalogoNoCaixa({ produtos, carrinho, carregando, erro, atualiza
     && (quantidades.get(item.codigo) ?? 0) < 9999;
 
   return <aside className="pdv-bandeja pdv-vitrine" aria-labelledby="pdv-catalogo-titulo">
-    <h4 id="pdv-catalogo-titulo"><FiscalGlyph art="catalog" /> Catálogo</h4>
-    <div className="pdv-filtros pdv-filtros-caixa">
-      <input type="search" aria-label="Buscar item" placeholder="Nome ou código" value={busca} onChange={event => setBusca(event.target.value)} />
-      <select aria-label="Filtrar catálogo por tipo" value={perfil} onChange={event => setPerfil(event.target.value)}>
-        <option value="todos">Todos os tipos</option>
-        {Object.entries(perfisPdv).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
-      </select>
+    <div className="pdv-catalogo-barra">
+      <h4 id="pdv-catalogo-titulo"><FiscalGlyph art="catalog" /> Catálogo</h4>
+      <div className="pdv-filtros pdv-filtros-caixa">
+        <input type="search" aria-label="Buscar item" placeholder="Nome ou código" value={busca} onChange={event => setBusca(event.target.value)} />
+        <select aria-label="Filtrar catálogo por tipo" value={perfil} onChange={event => setPerfil(event.target.value)}>
+          <option value="todos">Todos os tipos</option>
+          {Object.entries(perfisPdv).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+        </select>
+      </div>
     </div>
     <div className="pdv-pagina-itens" ref={página.lista}>
       {carregando && <p role="status">Carregando itens…</p>}

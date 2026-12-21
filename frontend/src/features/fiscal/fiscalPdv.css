@@ -1,6 +1,6 @@
 .pdv-caixa, .pdv-catalogo { min-width: 0; }
 .fiscal .pdv-caixa { display: flex; flex-direction: column; gap: .65rem; margin: 0; }
-.pdv-caixa h3 { margin: 0; font-size: clamp(1.05rem, 2vw, 1.3rem); }
+.fiscal .pdv-caixa h3 { margin: 0; font-size: clamp(1.05rem, 2vw, 1.3rem); }
 .pdv-caixa .fiscal-wizard-steps { margin: 0; }
 .pdv-caixa .fiscal-wizard-steps small { display: none; }
 .fiscal.fiscal-portal .pdv-caixa .fiscal-wizard-steps li { min-height: 38px; padding: .28rem .5rem; }
@@ -24,15 +24,16 @@
 .pdv-bandeja h4 .fiscal-glyph { width: 1.4rem; height: 1.4rem; }
 .pdv-bandeja h4 small { margin-left: auto; padding: .2rem .55rem; border-radius: 1rem; background: #e6eddd; color: #32543e; }
 .pdv-vitrine { background: #f7f4e9; border-color: #e1dbca; }
+.pdv-catalogo-barra { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .45rem; }
 .pdv-filtros { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, .42fr); gap: .7rem; margin: .65rem 0 .9rem; }
 .pdv-filtros label > img { width: 1rem; height: 1rem; vertical-align: middle; margin-inline-end: .25rem; }
 .pdv-filtros input, .pdv-filtros select, .pdv-campos input, .pdv-campos select, .pdv-qr input { width: 100%; min-width: 0; }
-.pdv-filtros-caixa { margin: 0; gap: .4rem; }
+.pdv-filtros-caixa { grid-template-columns: minmax(0, 1fr) minmax(92px, .7fr); margin: 0; gap: .4rem; }
 .fiscal .pdv-filtros-caixa :is(input,select) { margin: 0; font-size: .84rem; min-height: 38px; padding: .32rem .55rem; }
 .pdv-pagina-itens { position: relative; height: clamp(180px, 43vh, 520px); min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .pdv-pagina-itens > p { color: #536354; margin: .55rem .1rem; }
 .fiscal .pdv-lista-caixa { margin: 0; padding: 0; list-style: none; }
-.fiscal .pdv-lista-caixa > li { display: grid; align-items: center; gap: .5rem; height: 58px; padding: .26rem .35rem; border-bottom: 1px solid #dce2d5; }
+.fiscal .pdv-lista-caixa > li { display: grid; align-items: center; gap: .5rem; height: 52px; padding: .2rem .35rem; border-bottom: 1px solid #dce2d5; }
 .pdv-linha-catalogo { grid-template-columns: 39px minmax(0, 1fr) auto; }
 .pdv-linha-catalogo .pdv-foto { aspect-ratio: 1; border-radius: .45rem; }
 .pdv-linha-catalogo .pdv-foto > img[aria-hidden="true"] { width: 23px; height: 23px; }
@@ -60,6 +61,7 @@
 .pdv-rodape-acao { margin-left: auto; }
 .pdv-dados-pagamento, .pdv-retorno-corpo { display: grid; align-content: start; gap: .65rem; min-height: 0; }
 .pdv-dados-pagamento { padding-right: .2rem; }
+.fiscal .pdv-dados-pagamento fieldset > p { margin: 0; }
 .pdv-revisao .pdv-resumo .pdv-totais { display: grid; grid-template-columns: minmax(0, 1fr); }
 .pdv-resumo > div { display: flex; flex-direction: column; gap: .35rem; min-height: 0; flex: 1; }
 .pdv-resumo ul { overflow: auto; overscroll-behavior: contain; min-height: 0; margin: 0; }
@@ -104,7 +106,7 @@
 .fiscal .pdv-grade-gestao > li { display: grid; grid-template-columns: 4rem minmax(0, 1fr) auto; align-items: center; gap: .5rem; padding: .5rem; border: 1px solid #dedfcf; border-radius: .75rem; }
 .pdv-grade-gestao li > div { display: grid; gap: .3rem; line-height: 1.18; overflow-wrap: anywhere; }
 .pdv-grade-gestao .pdv-foto { border-radius: .45rem; aspect-ratio: 1; }
-.fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-menu { display: none; }
+.fiscal.fiscal-portal[data-caixa-viewport="true"] :is(.fiscal-portal-menu,.fiscal-page-footer) { display: none; }
 .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-layout { grid-template-columns: minmax(0, 1fr); width: min(100% - 24px, 1260px); padding-block: 8px 12px; }
 .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-header-inner { width: min(100% - 24px, 1260px); min-height: 49px; }
 .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-header { padding-block: 7px 3px; }
@@ -120,6 +122,8 @@
   .pdv-posto, .pdv-revisao-grade { grid-template-columns: minmax(0, 1fr); }
   .pdv-revisao-grade { grid-template-rows: minmax(0, 1fr) auto; gap: .45rem; }
   .pdv-vistas-mobile { display: flex; }
+  .pdv-catalogo-barra { grid-template-columns: minmax(0, 1fr); }
+  .pdv-catalogo-barra h4 { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .pdv-posto[data-mobile="catalogo"] > .pdv-carrinho, .pdv-posto[data-mobile="itens"] > .pdv-vitrine { display: none; }
   .pdv-caixa .pdv-barra { gap: .38rem; }
   .pdv-caixa .pdv-barra-titulo > .fiscal-glyph { height: 27px; width: 27px; }
