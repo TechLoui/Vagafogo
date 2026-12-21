@@ -78,7 +78,7 @@ function BrunchNoCatalogo({ categorias, quantidades, podeAdicionar, editar, requ
             {item.descricao.replace(/^brunch\s*/i, '') || item.descricao} · {moedaPdv(item.centavos)}
           </option>)}
         </select>
-        <FiscalGlyph art="expand" />
+        <span className="pdv-seta-select" aria-hidden="true" />
       </div>
     </div>
     <QuantidadeCaixa item={selecionado} quantidade={quantidade} podeAdicionar={!!selecionado && podeAdicionar(selecionado)} editar={editar} />
@@ -97,7 +97,7 @@ function FiltroCatalogo({ perfil, alterar }: { perfil: PerfilCatalogo; alterar: 
   }} onKeyDown={event => { if (event.key === 'Escape' && menu.current?.open) fechar(); }}>
     <summary ref={gatilho} aria-label={`Filtrar catálogo por tipo, ${nomeFiltro(perfil)}`}>
       <FiscalGlyph art="filter" />
-      <span>{nomeFiltro(perfil)}</span><FiscalGlyph art="expand" />
+      <span>{nomeFiltro(perfil)}</span><span className="pdv-seta-select" aria-hidden="true" />
     </summary>
     <div className="pdv-filtro-opcoes" aria-label="Tipos de item">{filtrosCatalogo.map(opcao => <button type="button" key={opcao}
       aria-label={`Filtrar: ${nomeFiltro(opcao)}`} aria-pressed={opcao === perfil} onClick={() => { alterar(opcao); fechar(); }}>
