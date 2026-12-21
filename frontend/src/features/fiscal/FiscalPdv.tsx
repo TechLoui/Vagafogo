@@ -7,6 +7,7 @@ import type { FiscalRequest } from './FiscalBalcao';
 import { baixarDocumentoFiscal, type FormatoFiscal, type OperacaoFiscal } from './fiscalDocumentos';
 import { erroPdv, jsonPdv, moedaPdv, useCatalogoPdv, type ProdutoPdv } from './FiscalPdvCatalogo';
 import { CatalogoNoCaixa, ItensDaCompra, type LinhaPdv } from './FiscalPdvItens';
+import { cashierArt } from './fiscalArtwork';
 import './fiscalPdv.css';
 
 type VendaPdv = { id: string; referenciaVenda: string; centavos: number; meio: 'pix' | 'dinheiro'; criadoEm: number;
@@ -179,7 +180,7 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
   </dl>;
   return <section className="fiscal-box pdv-caixa" aria-labelledby="pdv-caixa-titulo">
     <header className="pdv-barra">
-      <div className="pdv-barra-titulo"><FiscalGlyph art="sale" /><h1 id="pdv-caixa-titulo">Caixa</h1></div>
+      <div className="pdv-barra-titulo"><img className="fiscal-glyph" src={cashierArt} alt="" width="35" height="35" /><h1 id="pdv-caixa-titulo">Caixa</h1></div>
       <nav className="pdv-subabas" aria-label="Atalhos do caixa">
         <button type="button" disabled={ocupado} aria-pressed={aba === 'venda'} onClick={() => { setAba('venda'); setErro(''); }}><FiscalGlyph art="basket" /> Venda atual</button>
         <button type="button" disabled={ocupado} aria-pressed={aba === 'recentes'} onClick={() => void abrirRecentes()}><FiscalGlyph art="history" /> Vendas recentes</button>

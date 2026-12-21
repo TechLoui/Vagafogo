@@ -11,17 +11,16 @@ import coffee from '../../assets/gallery-curated/cafe-a-mesa-640.webp';
 import leaves from '../../assets/gallery-curated/folhas-em-detalhe-640.webp';
 import table from '../../assets/gallery-curated/mesa-junto-a-janela-640.webp';
 import manualTable from '../../assets/gallery-curated/mesa-vista-do-alto-640.webp';
-import checkoutArt from '../../assets/fiscal/acoes/venda.webp';
 import productsArt from '../../assets/fiscal/acoes/catalogo.webp';
 import { fiscalProfiles, type FiscalProfile } from './fiscalProfiles';
-import { accessArt, draftArt, historyArt, issueArt, manualArt, overviewArt, profileArt, reservationsArt, settingsArt, trackingArt } from './fiscalArtwork';
+import { accessArt, cashierArt, draftArt, historyArt, managementArt, manualArt, manualIssueArt, operationArt, overviewArt, profileArt, queriesArt, reservationsArt, settingsArt, trackingArt } from './fiscalArtwork';
 import type { FiscalRole } from './fiscalApi';
 
 const pages = [
   { id: 'resumo', label: 'Visão geral', icon: overviewArt, photo: hero, description: 'Emita notas de balcão e acompanhe a situação fiscal da Vagafogo.' },
-  { id: 'pdv', label: 'Caixa', icon: checkoutArt, photo: counter, description: 'Monte a venda de balcão, receba e acompanhe as notas da compra.' },
+  { id: 'pdv', label: 'Caixa', icon: cashierArt, photo: counter, description: 'Monte a venda de balcão, receba e acompanhe as notas da compra.' },
   { id: 'produtos', label: 'Configuração do PDV', icon: productsArt, photo: table, description: 'Gerencie o catálogo, importe a planilha e teste o caixa.' },
-  { id: 'balcao', label: 'Emissão manual', icon: issueArt, photo: food, description: 'Prepare a nota em três etapas, dos itens à revisão.' },
+  { id: 'balcao', label: 'Emissão manual', icon: manualIssueArt, photo: food, description: 'Prepare a nota em três etapas, dos itens à revisão.' },
   { id: 'rascunhos', label: 'Rascunhos', icon: draftArt, photo: windowPhoto, description: 'Retome uma venda salva ou deixe o preparo para outro membro da equipe.' },
   { id: 'acompanhamento', label: 'Acompanhamento', icon: trackingArt, photo: forest, description: 'Confira as autorizações, consulte rejeições e baixe PDF e XML.' },
   { id: 'reservas', label: 'Notas das reservas', icon: reservationsArt, photo: trailPhoto, description: 'Pagamento, emissão e documentos de cada reserva.' },
@@ -33,11 +32,12 @@ const pages = [
 
 export type FiscalSection = (typeof pages)[number]['id'];
 
-const menuGroups: { label: string; sections: FiscalSection[] }[] = [
-  { label: 'Operação', sections: ['resumo', 'pdv', 'balcao', 'rascunhos'] },
-  { label: 'Consultas', sections: ['acompanhamento', 'reservas', 'historico'] },
-  { label: 'Gestão e ajuda', sections: ['produtos', 'configuracao', 'acessos', 'ajuda'] },
+const menuGroups: { id: string; label: string; icon: string; sections: FiscalSection[] }[] = [
+  { id: 'operacao', label: 'Operação', icon: operationArt, sections: ['resumo', 'pdv', 'balcao', 'rascunhos'] },
+  { id: 'consultas', label: 'Consultas', icon: queriesArt, sections: ['acompanhamento', 'reservas', 'historico'] },
+  { id: 'gestao', label: 'Gestão e ajuda', icon: managementArt, sections: ['produtos', 'configuracao', 'acessos', 'ajuda'] },
 ];
+const grupoDaSecao = (section: FiscalSection) => menuGroups.find(group => group.sections.includes(section))?.id;
 
 type PortalProps = {
   section: FiscalSection;
@@ -63,11 +63,17 @@ export function FiscalPortalLayout({ section, children, dashboard, pending, load
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [grupoFixo, setGrupoFixo] = useState<string | undefined>(() => grupoDaSecao(section));
+  const [grupoHover, setGrupoHover] = useState<string>();
   useEffect(() => {
-    if (section !== previousSection.current && main.current) {
+    if (section !== previousSection.current) {
       setMenuOpen(false);
-      main.current.focus({ preventScroll: true });
-      window.scrollTo({ top: 0, behavior: 'instant' });
+      setGrupoFixo(grupoDaSecao(section));
+      setGrupoHover(undefined);
+      if (main.current) {
+        main.current.focus({ preventScroll: true });
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
     }
     previousSection.current = section;
   }, [section]);
@@ -79,7 +85,8 @@ export function FiscalPortalLayout({ section, children, dashboard, pending, load
   }
 
   return (
-    <div className="fiscal-portal fiscal" data-caixa-viewport={section === 'pdv' && !!onSignOut ? 'true' : undefined}>
+    <div className="fiscal-portal fiscal" data-caixa-viewport={section === 'pdv' && !!onSignOut ? 'true' : undefined}
+      onKeyDown={event => { if (event.key === 'Escape') { setMenuOpen(false); setGrupoHover(undefined); } }}>
       <a className="fiscal-portal-skip" href="#conteudo-fiscal">Ir para o conteúdo</a>
       <header className="fiscal-portal-header">
         <div className="fiscal-portal-header-inner">
@@ -87,6 +94,8 @@ export function FiscalPortalLayout({ section, children, dashboard, pending, load
             <img src={logo} alt="Vagafogo" />
             <span>Painel fiscal</span>
           </button>
+          <button type="button" className="fiscal-caixa-menu-trigger" aria-controls="fiscal-portal-nav" aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(open => !open)}>Seções <FiscalGlyph art="expand" /></button>
           <details className="fiscal-profile" ref={profileMenu} onBlur={event => {
             if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
           }} onKeyDown={event => {
@@ -109,25 +118,39 @@ export function FiscalPortalLayout({ section, children, dashboard, pending, load
         </div>
       </header>
       <div className="fiscal-portal-layout">
-        <aside className="fiscal-portal-menu">
+        <aside className="fiscal-portal-menu" data-aberto={menuOpen}>
+          <div className="fiscal-menu-cabecalho"><img src={activePage.icon} alt="" width="28" height="28" /><strong>{activePage.label}</strong></div>
           <button type="button" className="fiscal-menu-toggle" aria-controls="fiscal-portal-nav" aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>
             <img src={activePage.icon} alt="" width="36" height="36" />
             <strong>{activePage.label}</strong><span>Seções</span><FiscalGlyph art="expand" />
           </button>
-          <nav className="fiscal-portal-nav" id="fiscal-portal-nav" aria-label="Seções do painel fiscal" data-open={menuOpen}>
-            {menuGroups.map(group => <div className="fiscal-menu-group" key={group.label} role="group" aria-label={group.label}>
-              <span className="fiscal-menu-group-label" aria-hidden="true">{group.label}</span>
-              {group.sections.map(id => visiblePages.find(page => page.id === id)).map(page => page && (
-                <button key={page.id} type="button" aria-current={section === page.id ? 'page' : undefined} onClick={() => { setMenuOpen(false); onSection(page.id); }}>
-                  <img src={page.icon} alt="" width="34" height="34" />
-                  <span>{page.label}</span>
-                  {page.id === 'configuracao' && pending > 0 && <small aria-label={`${pending} ${pending === 1 ? 'pendência' : 'pendências'}`}>{pending}</small>}
+          <nav className="fiscal-portal-nav" id="fiscal-portal-nav" aria-label="Seções do painel fiscal" data-open={menuOpen}
+            onPointerLeave={event => { if (event.pointerType === 'mouse') setGrupoHover(undefined); }}>
+            {menuGroups.map(group => {
+              const aberto = grupoFixo === group.id || grupoHover === group.id;
+              const id = `fiscal-menu-${group.id}`;
+              return <section className="fiscal-menu-group" key={group.id} aria-label={group.label} data-expandido={aberto}>
+                <button type="button" className="fiscal-menu-group-toggle" aria-expanded={aberto} aria-controls={id}
+                  onPointerEnter={event => { if (event.pointerType === 'mouse') setGrupoHover(group.id); }}
+                  onClick={() => { setGrupoFixo(fixo => fixo === group.id ? undefined : group.id); setGrupoHover(undefined); }}>
+                  <img src={group.icon} alt="" width="28" height="28" /><span>{group.label}</span><FiscalGlyph art="expand" />
                 </button>
-              ))}
-            </div>)}
+                <div className="fiscal-submenu-dobra" id={id} aria-hidden={!aberto} inert={!aberto}>
+                  <div className="fiscal-submenu">
+                    {group.sections.map(sectionId => visiblePages.find(page => page.id === sectionId)).map(page => page && (
+                      <button key={page.id} type="button" tabIndex={aberto ? undefined : -1} aria-current={section === page.id ? 'page' : undefined}
+                        onClick={() => { setMenuOpen(false); onSection(page.id); }}>
+                        <img src={page.icon} alt="" width="34" height="34" /><span>{page.label}</span>
+                        {page.id === 'configuracao' && pending > 0 && <small aria-label={`${pending} ${pending === 1 ? 'pendência' : 'pendências'}`}>{pending}</small>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </section>;
+            })}
           </nav>
         </aside>
-        <main className="fiscal-portal-main" id="conteudo-fiscal" tabIndex={-1} ref={main}>
+        <main className="fiscal-portal-main" id="conteudo-fiscal" tabIndex={-1} ref={main} onPointerDown={() => { if (menuOpen) setMenuOpen(false); }}>
           {signOutError && <p role="alert" className="fiscal-alert">{signOutError}</p>}
           {section === 'resumo' ? <>
             <div className="fiscal-portal-hero">

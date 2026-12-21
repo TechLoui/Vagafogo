@@ -2,11 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { FiscalGlyph } from './FiscalGlyph';
 import { FiscalHeading } from './FiscalHeading';
 import { centavos, type Catalogo, type FiscalRequest } from './FiscalBalcao';
-import brunchFoto from '../../assets/gallery-curated/paes-e-acompanhamentos-640.webp';
-import trilhaFoto from '../../assets/trilhaecologica/trilhaecologica-2.jpg';
+import { brunchArt, productArt, serviceArt } from './fiscalArtwork';
 
 export type ProdutoPdv = Catalogo & { ativo: boolean; temFoto: boolean; versao: number };
 export const perfisPdv = { brunch: 'Brunch', trilha: 'Serviço', balcao: 'Produto' } as const;
+export const iconesPdv = { brunch: brunchArt, trilha: serviceArt, balcao: productArt };
 export const moedaPdv = (valor: number) => (valor / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const erroPdv = (error: unknown) => error instanceof Error ? error.message : 'Não foi possível concluir a operação.';
 export const jsonPdv = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
@@ -45,9 +45,9 @@ export function FotoPdv({ item, request, previa }: { item: ProdutoPdv; request: 
     }).catch(() => undefined);
     return () => { controller.abort(); if (arquivo) URL.revokeObjectURL(arquivo); };
   }, [item.codigo, item.temFoto, item.versao, request, previa]);
-  const foto = (previa === undefined ? url : previa) || (item.perfil === 'brunch' ? brunchFoto : item.perfil === 'trilha' ? trilhaFoto : '');
+  const foto = previa === undefined ? url : previa;
   return <span className="pdv-foto" data-perfil={item.perfil} aria-hidden="true">
-    {foto ? <img src={foto} alt="" loading="lazy" decoding="async" /> : <FiscalGlyph art="basket" />}
+    {foto ? <img src={foto} alt="" loading="lazy" decoding="async" /> : <img src={iconesPdv[item.perfil]} className="pdv-foto-icone" alt="" />}
   </span>;
 }
 

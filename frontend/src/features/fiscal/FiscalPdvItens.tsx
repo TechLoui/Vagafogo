@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FiscalRequest } from './FiscalBalcao';
 import { FiscalGlyph } from './FiscalGlyph';
-import { FotoPdv, moedaPdv, normalizarBusca, perfisPdv, type ProdutoPdv } from './FiscalPdvCatalogo';
+import { FotoPdv, iconesPdv, moedaPdv, normalizarBusca, perfisPdv, type ProdutoPdv } from './FiscalPdvCatalogo';
 
 export type LinhaPdv = { item: ProdutoPdv; quantidade: number };
 type EditarQuantidade = (item: ProdutoPdv, delta: number) => void;
 const ALTURA_LINHA = 52;
+type PerfilCatalogo = 'todos' | ProdutoPdv['perfil'];
+const filtrosCatalogo: PerfilCatalogo[] = ['todos', 'balcao', 'brunch', 'trilha'];
+const nomeFiltro = (perfil: PerfilCatalogo) => perfil === 'todos' ? 'Todos os tipos' : perfisPdv[perfil];
 
 function usePaginacao(total: number, busca = '') {
   const lista = useRef<HTMLDivElement>(null);
@@ -73,11 +76,33 @@ function BrunchNoCatalogo({ categorias, quantidades, podeAdicionar, editar, requ
   </li>;
 }
 
+function FiltroCatalogo({ perfil, alterar }: { perfil: PerfilCatalogo; alterar: (perfil: PerfilCatalogo) => void }) {
+  const menu = useRef<HTMLDetailsElement>(null);
+  const gatilho = useRef<HTMLElement>(null);
+  function fechar() {
+    if (menu.current) menu.current.open = false;
+    gatilho.current?.focus({ preventScroll: true });
+  }
+  return <details className="pdv-filtro-categorias" ref={menu} onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget) && menu.current) menu.current.open = false;
+  }} onKeyDown={event => { if (event.key === 'Escape' && menu.current?.open) fechar(); }}>
+    <summary ref={gatilho} aria-label={`Filtrar catálogo por tipo, ${nomeFiltro(perfil)}`}>
+      {perfil === 'todos' ? <FiscalGlyph art="filter" /> : <img src={iconesPdv[perfil]} alt="" />}
+      <span>{nomeFiltro(perfil)}</span><FiscalGlyph art="expand" />
+    </summary>
+    <div className="pdv-filtro-opcoes" aria-label="Tipos de item">{filtrosCatalogo.map(opcao => <button type="button" key={opcao}
+      aria-label={`Filtrar: ${nomeFiltro(opcao)}`} aria-pressed={opcao === perfil} onClick={() => { alterar(opcao); fechar(); }}>
+      {opcao === 'todos' ? <FiscalGlyph art="filter" /> : <img src={iconesPdv[opcao]} alt="" />}
+      {nomeFiltro(opcao)}
+    </button>)}</div>
+  </details>;
+}
+
 export function CatalogoNoCaixa({ produtos, carrinho, carregando, erro, atualizar, editar, request }: {
   produtos: ProdutoPdv[]; carrinho: LinhaPdv[]; carregando: boolean; erro: string; atualizar: () => void; editar: EditarQuantidade; request: FiscalRequest;
 }) {
   const [busca, setBusca] = useState('');
-  const [perfil, setPerfil] = useState('todos');
+  const [perfil, setPerfil] = useState<PerfilCatalogo>('todos');
   const termo = normalizarBusca(busca);
   const encontrados = produtos.filter(item => item.ativo && (perfil === 'todos' || perfil === item.perfil)
     && normalizarBusca(`${item.descricao} ${item.codigo}`).includes(termo));
@@ -94,10 +119,7 @@ export function CatalogoNoCaixa({ produtos, carrinho, carregando, erro, atualiza
       <h4 id="pdv-catalogo-titulo"><FiscalGlyph art="catalog" /> Catálogo</h4>
       <div className="pdv-filtros pdv-filtros-caixa">
         <input type="search" aria-label="Buscar item" placeholder="Nome ou código" value={busca} onChange={event => setBusca(event.target.value)} />
-        <select aria-label="Filtrar catálogo por tipo" value={perfil} onChange={event => setPerfil(event.target.value)}>
-          <option value="todos">Todos os tipos</option>
-          {Object.entries(perfisPdv).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
-        </select>
+        <FiltroCatalogo perfil={perfil} alterar={setPerfil} />
       </div>
     </div>
     <div className="pdv-pagina-itens" ref={página.lista}>

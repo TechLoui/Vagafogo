@@ -9,3 +9,11 @@ export { default as settingsArt } from '../../assets/fiscal/nav-configuracao.web
 export { default as manualArt } from '../../assets/fiscal/nav-manual.webp';
 export { default as accessArt } from '../../assets/fiscal/nav-acessos.webp';
 export { default as profileArt } from '../../assets/fiscal/icone-perfil.webp';
+export { default as cashierArt } from '../../assets/fiscal/categorias/caixa.webp';
+export { default as manualIssueArt } from '../../assets/fiscal/categorias/emissao-manual.webp';
+export { default as operationArt } from '../../assets/fiscal/categorias/operacao.webp';
+export { default as queriesArt } from '../../assets/fiscal/categorias/consultas.webp';
+export { default as managementArt } from '../../assets/fiscal/categorias/gestao.webp';
+export { default as brunchArt } from '../../assets/fiscal/categorias/brunch.webp';
+export { default as serviceArt } from '../../assets/fiscal/categorias/servico.webp';
+export { default as productArt } from '../../assets/fiscal/categorias/produto.webp';
