@@ -79,7 +79,7 @@ export function FiscalPortalLayout({ section, children, dashboard, pending, load
   }
 
   return (
-    <div className="fiscal-portal fiscal">
+    <div className="fiscal-portal fiscal" data-caixa-viewport={section === 'pdv' && !!onSignOut ? 'true' : undefined}>
       <a className="fiscal-portal-skip" href="#conteudo-fiscal">Ir para o conteúdo</a>
       <header className="fiscal-portal-header">
         <div className="fiscal-portal-header-inner">
@@ -161,7 +161,7 @@ export function FiscalPortalLayout({ section, children, dashboard, pending, load
                 ))}
               </div>
             </section>
-          </> : (
+          </> : section !== 'pdv' && (
             <header className="fiscal-portal-page-heading" data-section={section} key={section}>
               <img className="fiscal-page-heading-photo" src={activePage.photo} alt="" decoding="async" />
               <div className="fiscal-page-heading-title">

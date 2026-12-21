@@ -36,6 +36,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     { codigo: '1', descricao: 'Brunch Adulto', perfil: 'brunch', centavos: 13000, ativo: true, versao: 0, temFoto: false },
     { codigo: '2', descricao: 'Brunch Infantil 5-12 Anos', perfil: 'brunch', centavos: 5000, ativo: true, versao: 0, temFoto: false },
     { codigo: '4', descricao: 'Trilha Adulto', perfil: 'trilha', centavos: 4000, ativo: true, versao: 0, temFoto: false },
+    ...Array.from({ length: 7 }, (_, index) => ({ codigo: `produto-${index}`, descricao: `Produto ${index}`, perfil: 'balcao', centavos: 700, ativo: true, versao: 0, temFoto: false })),
   ];
   global.fetch = async (url, options) => {
     calls.push(String(url)); assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer fixture-token');
@@ -385,14 +386,27 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.ok(!icons.includes(avatar), 'O ícone do perfil tem arte própria');
     await act(async () => button('Caixa').props.onClick());
     assert.equal(view.root.findAllByProps({ 'aria-label': 'Adicionar Brunch Adulto' }).length, 0);
-    await act(async () => view.root.findByProps({ 'aria-label': 'Escolher categoria do brunch' }).props.onClick());
-    assert.ok(view.root.findByProps({ 'aria-label': 'Adicionar Brunch Infantil 5-12 Anos' }));
-    await act(async () => view.root.findByProps({ 'aria-label': 'Adicionar Brunch Adulto' }).props.onClick());
-    assert.ok(view.root.findAllByType('small').some(item => item.children.join('') === '1 no carrinho'));
+    await act(async () => view.root.findByProps({ 'aria-label': 'Próxima página de catálogo' }).props.onClick());
+    assert.ok(view.root.findByProps({ 'aria-label': 'Adicionar Produto 6' }));
+    await act(async () => view.root.findByProps({ 'aria-label': 'Filtrar catálogo por tipo' }).props.onChange({ target: { value: 'brunch' } }));
+    const escolha = view.root.findByProps({ 'aria-label': 'Escolher categoria do brunch' });
+    assert.ok(escolha.findAllByType('option').some(item => item.children.join('').startsWith('Infantil 5-12 Anos')));
+    await act(async () => escolha.props.onChange({ target: { value: '1' } }));
+    assert.ok(view.root.findByProps({ 'aria-label': 'Aumentar Brunch Adulto' }));
+    await act(async () => view.root.findByProps({ 'aria-label': 'Filtrar catálogo por tipo' }).props.onChange({ target: { value: 'trilha' } }));
     await act(async () => view.root.findByProps({ 'aria-label': 'Adicionar Trilha Adulto' }).props.onClick());
     await act(async () => button('Revisar e pagar').props.onClick());
     assert.match(text(), /R\$\s*170,00/);
     assert.match(text(), /CPF ou CNPJ/);
+    const atualizaDocumentoPdv = valor => view.root.findAllByType('label').find(label => label.children.includes('CPF ou CNPJ'))
+      .findByType('input').props.onChange({ target: { value: valor } });
+    await act(async () => atualizaDocumentoPdv('11222333000181'));
+    assert.ok(button('Continuar para endereço'));
+    await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+    assert.ok(button('Gerar QR Code Pix'));
+    assert.ok(button('Voltar aos dados'));
+    await act(async () => button('Voltar aos dados').props.onClick());
+    await act(async () => atualizaDocumentoPdv(''));
     await act(async () => view.root.findAllByType('input').filter(i => i.props.name === 'pdv-meio')[1].props.onChange());
     assert.doesNotMatch(text(), /CPF ou CNPJ/);
     await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));

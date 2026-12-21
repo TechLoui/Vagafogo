@@ -1,21 +1,21 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { FiscalGlyph } from './FiscalGlyph';
 import { FiscalHeading } from './FiscalHeading';
 import { FiscalSteps } from './FiscalSteps';
 import { FiscalApiError } from './fiscalApi';
 import type { FiscalRequest } from './FiscalBalcao';
 import { baixarDocumentoFiscal, type FormatoFiscal, type OperacaoFiscal } from './fiscalDocumentos';
-import { erroPdv, FotoPdv, jsonPdv, moedaPdv, normalizarBusca, perfisPdv, useCatalogoPdv, type ProdutoPdv } from './FiscalPdvCatalogo';
+import { erroPdv, jsonPdv, moedaPdv, useCatalogoPdv, type ProdutoPdv } from './FiscalPdvCatalogo';
+import { CatalogoNoCaixa, ItensDaCompra, type LinhaPdv } from './FiscalPdvItens';
 import './fiscalPdv.css';
 
-type Linha = { item: ProdutoPdv; quantidade: number };
 type VendaPdv = { id: string; referenciaVenda: string; centavos: number; meio: 'pix' | 'dinheiro'; criadoEm: number;
   estado: 'criando_pix' | 'aguardando_pix' | 'pago' | 'encerrado'; motivo?: string; fiscalPendente: boolean;
   documentos: OperacaoFiscal[]; pix?: { imagem: string; codigo: string; expiraEm: string } };
 const etapas = [
-  { label: 'Carrinho', icon: 'basket', caption: 'Itens e quantidades' },
+  { label: 'Itens', icon: 'basket', caption: 'Itens e quantidades' },
   { label: 'Pagamento', icon: 'payment', caption: 'Cliente e conferência' },
-  { label: 'Resultado', icon: 'documents', caption: 'Pagamento e notas' },
+  { label: 'Notas', icon: 'documents', caption: 'Pagamento e documentos' },
 ] as const;
 const estados = { criando_pix: 'Gerando Pix', aguardando_pix: 'Aguardando Pix', pago: 'Pagamento confirmado', encerrado: 'Venda encerrada' };
 const estadosNota: Record<string, string> = { pronto: 'Na fila', enviando: 'Enviando', pendente: 'Aguardando autorização', autorizada: 'Autorizada',
@@ -40,12 +40,11 @@ function obterCarrinho(produtos: ProdutoPdv[]) {
 export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: FiscalRequest; editarCatalogo: () => void; acompanhar: (referencia: string) => void }) {
   const [revisaoCatalogo, setRevisaoCatalogo] = useState(0);
   const catalogo = useCatalogoPdv(request, revisaoCatalogo);
-  const [busca, setBusca] = useState('');
-  const [perfil, setPerfil] = useState('todos');
-  const [limite, setLimite] = useState(24);
-  const [brunchAberto, setBrunchAberto] = useState(false);
-  const categoriasId = useId();
-  const [carrinho, setCarrinho] = useState<Linha[]>([]);
+  const [aba, setAba] = useState<'venda' | 'recentes'>('venda');
+  const [visaoMovel, setVisaoMovel] = useState<'itens' | 'catalogo'>('catalogo');
+  const [resumoAberto, setResumoAberto] = useState(false);
+  const [partePagamento, setPartePagamento] = useState<'cliente' | 'endereco'>('cliente');
+  const [carrinho, setCarrinho] = useState<LinhaPdv[]>([]);
   const [catalogoLido, setCatalogoLido] = useState(false);
   const [etapa, setEtapa] = useState(() => idAnterior() ? 2 : 0);
   const [meio, setMeio] = useState<'pix' | 'dinheiro'>('pix');
@@ -70,7 +69,7 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
   const montado = useRef(false);
   const titulo = useRef<HTMLHeadingElement>(null);
 
-  useEffect(() => { if (montado.current) titulo.current?.focus(); montado.current = true; }, [etapa]);
+  useEffect(() => { if (montado.current) titulo.current?.focus({ preventScroll: true }); montado.current = true; }, [etapa, aba, partePagamento]);
   useEffect(() => {
     if (catalogo.carregando || catalogo.erro) return;
     setCarrinho(obterCarrinho(catalogo.produtos)); setCatalogoLido(true);
@@ -104,12 +103,6 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
     return () => { controller.abort(); clearTimeout(timer); };
   }, [id, request, checagem]);
 
-  const encontrados = catalogo.produtos.filter(item => item.ativo && (perfil === 'todos' || perfil === item.perfil)
-    && normalizarBusca(`${item.descricao} ${item.codigo}`).includes(normalizarBusca(busca)));
-  const categoriasBrunch = encontrados.some(item => item.perfil === 'brunch')
-    ? catalogo.produtos.filter(item => item.ativo && item.perfil === 'brunch') : [];
-  const outrosItens = encontrados.filter(item => item.perfil !== 'brunch');
-  const podeAdicionar = (item: ProdutoPdv) => item.centavos > 0 && (carrinho.length < 30 || carrinho.some(l => l.item.codigo === item.codigo));
   const totais = carrinho.reduce((total, linha) => {
     total[linha.item.perfil === 'trilha' ? 'servico' : 'produto'] += linha.item.centavos * linha.quantidade;
     return total;
@@ -118,6 +111,7 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
   const qtd = carrinho.reduce((soma, linha) => soma + linha.quantidade, 0);
   const empresa = documento.replace(/\D/g, '').length === 14;
   const exigeEndereco = totais.produto > 0 && (empresa || totais.produto >= 1_000_000);
+  const mostrarEndereco = exigeEndereco && partePagamento === 'endereco';
   const dadosObrigatorios = identificar || exigeEndereco || meio === 'pix';
 
   function mudarQuantidade(item: ProdutoPdv, delta: number) {
@@ -152,6 +146,7 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
   function confirmar(event: FormEvent) {
     event.preventDefault();
     if (!carrinho.length || ocupado) return;
+    if (exigeEndereco && !mostrarEndereco) { setErro(''); setPartePagamento('endereco'); return; }
     const body = { id: crypto.randomUUID(), meio, confirmado: true, identificar: identificar || exigeEndereco || empresa,
       ...(dadosObrigatorios ? { cliente: { nome, documento } } : {}), ...(exigeEndereco ? { endereco } : {}),
       ...(empresa && contribuinte ? { ie: inscricao, ieTipo: '1' } : {}),
@@ -162,82 +157,66 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
 
   function abrirVenda(vendaId: string) {
     armarConsulta.current = true; pix.current = undefined;
-    lembrar(vendaId); setId(vendaId); setVenda(undefined); setErroConsulta(''); setRecentes(undefined); setEtapa(2); setChecagem(n => n + 1);
+    lembrar(vendaId); setId(vendaId); setVenda(undefined); setErroConsulta(''); setAba('venda'); setEtapa(2); setChecagem(n => n + 1);
   }
 
   function reiniciar() {
     lembrar(''); pix.current = undefined; envio.current = undefined; setId(''); setVenda(undefined); setEtapa(0);
     setNome(''); setDocumento(''); setContribuinte(false); setInscricao(''); setEndereco(enderecoInicial); setIdentificar(false);
     setCarrinho([]); setErro(''); setErroConsulta(''); setStatus(''); setMeio('pix');
+    setVisaoMovel('catalogo'); setResumoAberto(false); setPartePagamento('cliente');
   }
 
   async function abrirRecentes() {
-    if (recentes) { setRecentes(undefined); return; }
+    setAba('recentes'); setRecentes(undefined); setErro('');
     try { setRecentes((await (await request('pdv/vendas')).json()).vendas); }
-    catch (error) { setErro(erroPdv(error)); }
+    catch (error) { setErro(erroPdv(error)); setRecentes([]); }
   }
 
   const resumoFiscal = <dl className="fiscal-caixa-totais pdv-totais">
     {totais.produto > 0 && <div><dt>{empresa ? 'NF-e' : 'NFC-e'} · Produtos e brunch</dt><dd>{moedaPdv(totais.produto)}</dd></div>}
     {totais.servico > 0 && <div><dt>NFS-e · Serviços</dt><dd>{moedaPdv(totais.servico)}</dd></div>}
-    <div><dt>Total da compra</dt><dd>{moedaPdv(total)}</dd></div>
   </dl>;
-  return <section className="fiscal-box pdv-caixa" aria-labelledby="pdv-etapa">
-    <FiscalHeading icon="sale" title="Venda de balcão" detail="Monte a compra, receba o pagamento e acompanhe os documentos da venda."
-      actions={<><button type="button" onClick={() => void abrirRecentes()} aria-expanded={!!recentes}><FiscalGlyph art="history" /> Vendas recentes</button>
-        <button type="button" onClick={editarCatalogo}><FiscalGlyph art="catalog" /> Gerenciar produtos</button></>} />
-    {recentes && <div className="pdv-recentes"><h3>Vendas recentes</h3>{!recentes.length ? <p>Nenhuma venda de balcão registrada.</p>
-      : <ul>{recentes.map(item => <li key={item.id}><button type="button" onClick={() => abrirVenda(item.id)}>
-        <span>{new Date(item.criadoEm).toLocaleString('pt-BR')} · {estados[item.estado]}</span><strong>{moedaPdv(item.centavos)}</strong></button></li>)}</ul>}</div>}
-    <FiscalSteps steps={etapas} current={etapa} label="Etapas da venda de balcão" />
-    <h3 id="pdv-etapa" ref={titulo} tabIndex={-1}>{['Adicionar itens', 'Pagamento e dados fiscais', 'Retorno da venda'][etapa]}</h3>
+  return <section className="fiscal-box pdv-caixa" aria-labelledby="pdv-caixa-titulo">
+    <header className="pdv-barra">
+      <div className="pdv-barra-titulo"><FiscalGlyph art="sale" /><h1 id="pdv-caixa-titulo">Caixa</h1></div>
+      <nav className="pdv-subabas" aria-label="Atalhos do caixa">
+        <button type="button" disabled={ocupado} aria-pressed={aba === 'venda'} onClick={() => { setAba('venda'); setErro(''); }}><FiscalGlyph art="basket" /> Venda atual</button>
+        <button type="button" disabled={ocupado} aria-pressed={aba === 'recentes'} onClick={() => void abrirRecentes()}><FiscalGlyph art="history" /> Vendas recentes</button>
+        <button type="button" disabled={ocupado} onClick={editarCatalogo}><FiscalGlyph art="settings" /> Gerenciar produtos</button>
+      </nav>
+    </header>
+    {aba === 'venda' && <FiscalSteps steps={etapas} current={etapa} label="Etapas da venda de balcão" />}
+    <h2 className="pdv-etapa-acessivel" ref={titulo} tabIndex={-1}>{aba === 'recentes' ? 'Vendas recentes' : ['Itens da compra', mostrarEndereco ? 'Endereço fiscal' : 'Pagamento e dados fiscais', 'Retorno da venda'][etapa]}</h2>
     {erro && <p className="fiscal-alert" role="alert">{erro}</p>}
+    {aba === 'recentes' && <section className="pdv-recentes" aria-labelledby="pdv-recentes-titulo">
+      <h3 id="pdv-recentes-titulo">Vendas recentes</h3>
+      {!recentes ? <p role="status">Consultando as vendas…</p> : !recentes.length ? <p>Nenhuma venda de balcão encontrada.</p>
+        : <ul>{recentes.map(item => <li key={item.id}><button type="button" onClick={() => abrirVenda(item.id)}>
+          <span>{new Date(item.criadoEm).toLocaleString('pt-BR')} · {estados[item.estado]}</span><strong>{moedaPdv(item.centavos)}</strong>
+        </button></li>)}</ul>}
+    </section>}
 
-    {etapa === 0 && <div className="pdv-posto"><div className="pdv-vitrine">
-      <div className="pdv-filtros"><label><FiscalGlyph art="search" /> Buscar item<input type="search" placeholder="Nome ou código do item" value={busca}
-        onChange={e => { setBusca(e.target.value); setLimite(24); }} /></label>
-        <label>Tipo<select value={perfil} onChange={e => { setPerfil(e.target.value); setLimite(24); }}><option value="todos">Todos</option>
-          {Object.entries(perfisPdv).map(([idPerfil, label]) => <option value={idPerfil} key={idPerfil}>{label}</option>)}</select></label></div>
-      {catalogo.carregando && <p role="status">Carregando itens…</p>}
-      {catalogo.erro && <p role="alert">{catalogo.erro} <button type="button" onClick={() => setRevisaoCatalogo(n => n + 1)}>Atualizar</button></p>}
-      {!catalogo.carregando && !catalogo.erro && !encontrados.length && <p>Nenhum item encontrado.</p>}
-      <ul className="pdv-grade">
-      {categoriasBrunch.length > 0 && <li className="pdv-grupo-brunch" data-aberto={brunchAberto}>
-        <button type="button" aria-label="Escolher categoria do brunch" aria-expanded={brunchAberto} aria-controls={categoriasId}
-          onClick={() => setBrunchAberto(aberto => !aberto)}>
-          <FotoPdv item={categoriasBrunch[0]} request={request} /><span className="pdv-produto"><strong>Brunch</strong>
-            <span><small>{categoriasBrunch.length} {categoriasBrunch.length === 1 ? 'categoria' : 'categorias'}</small><FiscalGlyph art="expand" /></span></span>
-        </button>
-        <ul id={categoriasId} className="pdv-brunch-categorias" hidden={!brunchAberto}>{brunchAberto && categoriasBrunch.map(item => {
-          const categoria = item.descricao.replace(/^brunch\s*/i, '') || item.descricao;
-          const quantidade = carrinho.find(linha => linha.item.codigo === item.codigo)?.quantidade ?? 0;
-          return <li key={item.codigo}>
-            <button type="button" onClick={() => mudarQuantidade(item, 1)} disabled={!podeAdicionar(item)} aria-label={`Adicionar ${item.descricao}`}>
-              <span><strong>{categoria}</strong>{quantidade > 0 && <small>{quantidade} no carrinho</small>}</span>
-              <b>{item.centavos ? moedaPdv(item.centavos) : 'Definir preço'}</b><span className="pdv-adicionar" aria-hidden="true">+</span>
-            </button>
-          </li>;
-        })}</ul>
-      </li>}
-      {outrosItens.slice(0, limite).map(item => <li key={item.codigo}>
-        <button type="button" onClick={() => mudarQuantidade(item, 1)} aria-label={`Adicionar ${item.descricao}`} disabled={!podeAdicionar(item)}>
-          <FotoPdv item={item} request={request} /><span className="pdv-produto"><small>{perfisPdv[item.perfil]}</small><strong>{item.descricao}</strong>
-            <span><b>{item.centavos ? moedaPdv(item.centavos) : 'Definir preço'}</b><span className="pdv-adicionar" aria-hidden="true">+</span></span></span>
-        </button>
-      </li>)}</ul>
-      {outrosItens.length > limite && <button type="button" onClick={() => setLimite(n => n + 24)}>Mostrar mais itens</button>}
-    </div><aside className="pdv-carrinho" aria-label="Carrinho da venda"><h4><FiscalGlyph art="basket" /> Carrinho <span aria-live="polite">{qtd}</span></h4>
-      {!carrinho.length ? <p>Selecione um item do catálogo para começar.</p> : <ul>{carrinho.map(({ item, quantidade }) => <li key={item.codigo}>
-        <div><strong>{item.descricao}</strong><small>{moedaPdv(item.centavos)} por unidade</small></div>
-        <div><button type="button" aria-label={`Diminuir ${item.descricao}`} onClick={() => mudarQuantidade(item, -1)}>−</button><span>{quantidade}</span>
-          <button type="button" aria-label={`Aumentar ${item.descricao}`} onClick={() => mudarQuantidade(item, 1)}>+</button></div>
-      </li>)}</ul>}
-      <div className="pdv-carrinho-total"><span>Total</span><strong aria-live="polite">{moedaPdv(total)}</strong></div>
-      <button type="button" className="fiscal-primary" disabled={!total} onClick={() => { setErro(''); setEtapa(1); }}>Revisar e pagar <FiscalGlyph art="forward" /></button>
-    </aside></div>}
+    {aba === 'venda' && etapa === 0 && <div className="pdv-area pdv-area-compra">
+      <nav className="pdv-vistas-mobile" aria-label="Visualização da compra">
+        <button type="button" aria-pressed={visaoMovel === 'catalogo'} onClick={() => setVisaoMovel('catalogo')}><FiscalGlyph art="catalog" /> Catálogo</button>
+        <button type="button" aria-pressed={visaoMovel === 'itens'} onClick={() => setVisaoMovel('itens')}><FiscalGlyph art="basket" /> Itens da compra <small>{qtd}</small></button>
+      </nav>
+      <div className="pdv-posto" data-mobile={visaoMovel}>
+        <ItensDaCompra carrinho={carrinho} editar={mudarQuantidade} />
+        <CatalogoNoCaixa produtos={catalogo.produtos} carrinho={carrinho} carregando={catalogo.carregando} erro={catalogo.erro}
+          atualizar={() => setRevisaoCatalogo(n => n + 1)} editar={mudarQuantidade} request={request} />
+      </div>
+      <footer className="pdv-rodape">
+        <div className="pdv-rodape-total"><span>Total da compra</span><strong aria-live="polite">{moedaPdv(total)}</strong></div>
+        <button type="button" className="fiscal-primary" disabled={!total} onClick={() => { setErro(''); setPartePagamento('cliente'); setEtapa(1); }}>Revisar e pagar <FiscalGlyph art="forward" /></button>
+      </footer>
+    </div>}
 
-    {etapa === 1 && <form onSubmit={confirmar} className="pdv-revisao">
-      {resumoFiscal}
+    {aba === 'venda' && etapa === 1 && <form onSubmit={confirmar} className="pdv-revisao pdv-area">
+      <div className="pdv-revisao-grade"><div className="pdv-dados-pagamento">
+      <h3>{mostrarEndereco ? 'Endereço fiscal' : 'Pagamento e dados fiscais'}</h3>
+      {!mostrarEndereco && <>
       <fieldset className="pdv-escolhas"><legend>Forma de pagamento</legend>
         <label><input type="radio" name="pdv-meio" checked={meio === 'pix'} onChange={() => setMeio('pix')} /><FiscalGlyph art="payment" /> Pix pelo Asaas</label>
         <label><input type="radio" name="pdv-meio" checked={meio === 'dinheiro'} onChange={() => setMeio('dinheiro')} /><FiscalGlyph art="credits" /> Dinheiro</label>
@@ -251,14 +230,30 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
         {empresa && totais.produto > 0 && <label className="pdv-check"><input type="checkbox" checked={contribuinte} onChange={e => setContribuinte(e.target.checked)} /> Contribuinte do ICMS</label>}
         {empresa && contribuinte && totais.produto > 0 && <label>Inscrição estadual<input required inputMode="numeric" value={inscricao} onChange={e => setInscricao(e.target.value)} /></label>}
       </fieldset>}
-      {exigeEndereco && <fieldset className="pdv-campos"><legend>Endereço fiscal em Goiás</legend>{enderecoCampos.map(([campo, label]) => <label key={campo}>{label}
+      </>}
+      {mostrarEndereco && <fieldset className="pdv-campos"><legend>Endereço em Goiás</legend>{enderecoCampos.map(([campo, label]) => <label key={campo}>{label}
         <input required value={endereco[campo]} onChange={e => setEndereco({ ...endereco, [campo]: e.target.value })} /></label>)}</fieldset>}
       {meio === 'dinheiro' && <p className="fiscal-notice">Confirme quando o dinheiro for recebido. As notas desta venda entram na fila de emissão.</p>}
-      <div className="pdv-acoes"><button type="button" disabled={ocupado} onClick={() => { setErro(''); setEtapa(0); }}><FiscalGlyph art="back" /> Voltar ao carrinho</button>
-        <button type="submit" className="fiscal-primary" disabled={ocupado}>{ocupado ? 'Registrando a venda…' : meio === 'pix' ? 'Gerar QR Code Pix' : 'Confirmar recebimento e emitir'}</button></div>
+      </div><aside className="pdv-bandeja pdv-resumo" aria-labelledby="pdv-resumo-titulo" data-aberto={resumoAberto}>
+        <h4 id="pdv-resumo-titulo"><FiscalGlyph art="review" /> Resumo da venda</h4>
+        <button type="button" className="pdv-resumo-toggle" aria-expanded={resumoAberto} aria-controls="pdv-resumo-detalhes"
+          onClick={() => setResumoAberto(aberto => !aberto)}><FiscalGlyph art="review" /> Resumo da venda <FiscalGlyph art="expand" /></button>
+        <div id="pdv-resumo-detalhes">
+          <ul>{carrinho.map(({ item, quantidade }) => <li key={item.codigo}><span>{quantidade} × {item.descricao}</span><strong>{moedaPdv(item.centavos * quantidade)}</strong></li>)}</ul>
+          {resumoFiscal}
+        </div>
+      </aside></div>
+      <footer className="pdv-rodape"><button type="button" disabled={ocupado} onClick={() => { setErro(''); if (mostrarEndereco) setPartePagamento('cliente'); else setEtapa(0); }}>
+        <FiscalGlyph art="back" /> {mostrarEndereco ? 'Voltar aos dados' : 'Voltar ao carrinho'}</button>
+        <div className="pdv-rodape-total"><span>Total da compra</span><strong>{moedaPdv(total)}</strong></div>
+        <div className="pdv-rodape-acao">
+        <button type="submit" className="fiscal-primary" disabled={ocupado}>{ocupado ? 'Registrando a venda…'
+          : exigeEndereco && !mostrarEndereco ? 'Continuar para endereço' : meio === 'pix' ? 'Gerar QR Code Pix' : 'Confirmar recebimento e emitir'}</button></div>
+      </footer>
     </form>}
 
-    {etapa === 2 && <div className="pdv-retorno">
+    {aba === 'venda' && etapa === 2 && <div className="pdv-retorno pdv-area">
+      <div className="pdv-retorno-corpo">
       {erroConsulta && <p className="fiscal-alert" role="alert">{erroConsulta}</p>}
       {!venda && !erroConsulta && <p role="status">Consultando a venda…</p>}
       {venda && <article className="pdv-resultado" data-estado={venda.estado}>
@@ -281,11 +276,12 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
         </li>)}</ul>}
       </article>}
       {status && <p role="status">{status}</p>}
-      <div className="pdv-acoes"><button type="button" onClick={() => { pix.current = undefined; setChecagem(n => n + 1); }}><FiscalGlyph art="refresh" /> Atualizar</button>
+      </div>
+      <footer className="pdv-rodape pdv-rodape-retorno"><button type="button" onClick={() => { pix.current = undefined; setChecagem(n => n + 1); }}><FiscalGlyph art="refresh" /> Atualizar</button>
         {envio.current && !venda && <button type="button" disabled={ocupado} onClick={() => envio.current && void enviar(envio.current)}>Confirmar mesma venda</button>}
         {venda && venda.documentos.length > 0 && <button type="button" onClick={() => acompanhar(venda.referenciaVenda)}>Ver em Acompanhamento</button>}
         {venda && <button className="fiscal-primary" type="button" onClick={reiniciar}>{venda.estado === 'aguardando_pix' || venda.estado === 'criando_pix' ? 'Deixar pendente e abrir nova venda' : 'Nova venda'}</button>}
-      </div>
+      </footer>
     </div>}
   </section>;
 }

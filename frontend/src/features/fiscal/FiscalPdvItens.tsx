@@ -1,0 +1,131 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FiscalRequest } from './FiscalBalcao';
+import { FiscalGlyph } from './FiscalGlyph';
+import { FotoPdv, moedaPdv, normalizarBusca, perfisPdv, type ProdutoPdv } from './FiscalPdvCatalogo';
+
+export type LinhaPdv = { item: ProdutoPdv; quantidade: number };
+type EditarQuantidade = (item: ProdutoPdv, delta: number) => void;
+const ALTURA_LINHA = 58;
+
+function usePaginacao(total: number, busca = '') {
+  const lista = useRef<HTMLDivElement>(null);
+  const [página, setPágina] = useState(0);
+  const [linhas, setLinhas] = useState(6);
+  const páginas = Math.max(1, Math.ceil(total / linhas));
+  const atual = Math.min(página, páginas - 1);
+  useEffect(() => setPágina(0), [busca]);
+  useEffect(() => {
+    const elemento = lista.current;
+    if (!elemento || typeof ResizeObserver === 'undefined') return;
+    const resize = new ResizeObserver(([entrada]) => {
+      if (entrada.contentRect.height > 0) setLinhas(Math.max(1, Math.floor(entrada.contentRect.height / ALTURA_LINHA)));
+    });
+    resize.observe(elemento);
+    return () => resize.disconnect();
+  }, []);
+  return { lista, atual, páginas, de: atual * linhas, até: (atual + 1) * linhas, setPágina };
+}
+
+function PaginacaoCaixa({ total, título, página }: { total: number; título: string; página: ReturnType<typeof usePaginacao> }) {
+  const { atual, páginas, de, até, setPágina } = página;
+  return <div className="pdv-paginacao" aria-label={título}>
+    <span aria-live="polite">{total > 0 ? `${de + 1}–${Math.min(até, total)} de ${total}` : '0 itens'}</span>
+    <div>
+      <button type="button" aria-label={`Página anterior de ${título}`} disabled={atual === 0} onClick={() => setPágina(atual - 1)}><FiscalGlyph art="back" /></button>
+      <button type="button" aria-label={`Próxima página de ${título}`} disabled={atual + 1 >= páginas} onClick={() => setPágina(atual + 1)}><FiscalGlyph art="forward" /></button>
+    </div>
+  </div>;
+}
+
+function QuantidadeCaixa({ item, quantidade, podeAdicionar, editar, compra = false }: {
+  item: ProdutoPdv; quantidade: number; podeAdicionar: boolean; editar: EditarQuantidade; compra?: boolean;
+}) {
+  return <div className="pdv-quantidade">
+    <button type="button" disabled={!quantidade} aria-label={`${compra ? 'Diminuir' : 'Retirar'} ${item.descricao}`} onClick={() => editar(item, -1)}>−</button>
+    <span aria-label={`Quantidade de ${item.descricao}`}>{quantidade}</span>
+    <button type="button" disabled={!podeAdicionar || quantidade >= 9999} aria-label={`${compra ? 'Aumentar' : 'Adicionar'} ${item.descricao}`}
+      onClick={() => editar(item, 1)}>+</button>
+  </div>;
+}
+
+function BrunchNoCatalogo({ categorias, quantidades, podeAdicionar, editar, request }: {
+  categorias: ProdutoPdv[]; quantidades: Map<string, number>; podeAdicionar: (item: ProdutoPdv) => boolean; editar: EditarQuantidade; request: FiscalRequest;
+}) {
+  const [codigo, setCodigo] = useState('');
+  const selecionado = categorias.find(item => item.codigo === codigo);
+  return <li className="pdv-linha-catalogo pdv-linha-brunch">
+    <FotoPdv item={categorias[0]} request={request} />
+    <div className="pdv-linha-descricao"><strong>Brunch</strong>
+      <select aria-label="Escolher categoria do brunch" value={selecionado?.codigo ?? ''} onChange={event => {
+        const categoria = categorias.find(item => item.codigo === event.target.value);
+        if (!categoria) { setCodigo(''); return; }
+        setCodigo(categoria.codigo);
+        if (podeAdicionar(categoria)) editar(categoria, 1);
+      }}>
+        <option value="">Escolher categoria</option>
+        {categorias.map(item => <option value={item.codigo} key={item.codigo} disabled={!podeAdicionar(item) && item.codigo !== codigo}>
+          {item.descricao.replace(/^brunch\s*/i, '') || item.descricao} · {moedaPdv(item.centavos)}
+        </option>)}
+      </select>
+    </div>
+    {selecionado && <QuantidadeCaixa item={selecionado} quantidade={quantidades.get(selecionado.codigo) ?? 0}
+      podeAdicionar={podeAdicionar(selecionado)} editar={editar} />}
+  </li>;
+}
+
+export function CatalogoNoCaixa({ produtos, carrinho, carregando, erro, atualizar, editar, request }: {
+  produtos: ProdutoPdv[]; carrinho: LinhaPdv[]; carregando: boolean; erro: string; atualizar: () => void; editar: EditarQuantidade; request: FiscalRequest;
+}) {
+  const [busca, setBusca] = useState('');
+  const [perfil, setPerfil] = useState('todos');
+  const termo = normalizarBusca(busca);
+  const encontrados = produtos.filter(item => item.ativo && (perfil === 'todos' || perfil === item.perfil)
+    && normalizarBusca(`${item.descricao} ${item.codigo}`).includes(termo));
+  const brunch = encontrados.some(item => item.perfil === 'brunch') ? produtos.filter(item => item.ativo && item.perfil === 'brunch') : [];
+  const outros = encontrados.filter(item => item.perfil !== 'brunch');
+  const linhas = brunch.length ? [null, ...outros] : outros;
+  const página = usePaginacao(linhas.length, `${perfil}:${termo}`);
+  const quantidades = new Map(carrinho.map(linha => [linha.item.codigo, linha.quantidade]));
+  const podeAdicionar = (item: ProdutoPdv) => item.centavos > 0 && (quantidades.has(item.codigo) || carrinho.length < 30)
+    && (quantidades.get(item.codigo) ?? 0) < 9999;
+
+  return <aside className="pdv-bandeja pdv-vitrine" aria-labelledby="pdv-catalogo-titulo">
+    <h4 id="pdv-catalogo-titulo"><FiscalGlyph art="catalog" /> Catálogo</h4>
+    <div className="pdv-filtros pdv-filtros-caixa">
+      <input type="search" aria-label="Buscar item" placeholder="Nome ou código" value={busca} onChange={event => setBusca(event.target.value)} />
+      <select aria-label="Filtrar catálogo por tipo" value={perfil} onChange={event => setPerfil(event.target.value)}>
+        <option value="todos">Todos os tipos</option>
+        {Object.entries(perfisPdv).map(([id, label]) => <option value={id} key={id}>{label}</option>)}
+      </select>
+    </div>
+    <div className="pdv-pagina-itens" ref={página.lista}>
+      {carregando && <p role="status">Carregando itens…</p>}
+      {erro && <p role="alert">{erro} <button type="button" onClick={atualizar}>Atualizar</button></p>}
+      {!carregando && !erro && !linhas.length && <p>Nenhum item encontrado.</p>}
+      <ul className="pdv-lista-caixa">{linhas.slice(página.de, página.até).map(item => item ? <li key={item.codigo} className="pdv-linha-catalogo">
+        <FotoPdv item={item} request={request} />
+        <div className="pdv-linha-descricao"><strong title={item.descricao}>{item.descricao}</strong>
+          <small>{item.centavos ? moedaPdv(item.centavos) : 'Definir preço'}</small></div>
+        <QuantidadeCaixa item={item} quantidade={quantidades.get(item.codigo) ?? 0} podeAdicionar={podeAdicionar(item)} editar={editar} />
+      </li> : <BrunchNoCatalogo key="brunch" categorias={brunch} quantidades={quantidades} podeAdicionar={podeAdicionar} editar={editar} request={request} />)}</ul>
+    </div>
+    <PaginacaoCaixa total={linhas.length} título="catálogo" página={página} />
+  </aside>;
+}
+
+export function ItensDaCompra({ carrinho, editar }: { carrinho: LinhaPdv[]; editar: EditarQuantidade }) {
+  const página = usePaginacao(carrinho.length);
+  const quantidade = carrinho.reduce((total, linha) => total + linha.quantidade, 0);
+  return <section className="pdv-bandeja pdv-carrinho" aria-labelledby="pdv-itens-titulo">
+    <h4 id="pdv-itens-titulo"><FiscalGlyph art="basket" /> Itens da compra <small aria-live="polite">{quantidade}</small></h4>
+    <div className="pdv-pagina-itens" ref={página.lista}>
+      {carrinho.length === 0 ? <div className="pdv-compra-vazia"><FiscalGlyph art="basket" /><p>Adicione os itens pelo catálogo.</p></div>
+        : <ul className="pdv-lista-caixa">{carrinho.slice(página.de, página.até).map(({ item, quantidade }) => <li key={item.codigo} className="pdv-linha-compra">
+          <div className="pdv-linha-descricao"><strong title={item.descricao}>{item.descricao}</strong><small>{moedaPdv(item.centavos)} por unidade</small></div>
+          <QuantidadeCaixa item={item} quantidade={quantidade} podeAdicionar={true} editar={editar} compra />
+          <strong className="pdv-linha-subtotal">{moedaPdv(item.centavos * quantidade)}</strong>
+        </li>)}</ul>}
+    </div>
+    <PaginacaoCaixa total={carrinho.length} título="itens da compra" página={página} />
+  </section>;
+}
