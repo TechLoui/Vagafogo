@@ -32,10 +32,12 @@ import {
 } from '../utils/disponibilidade';
 import {
   contarParticipantesReserva,
+  horarioNaAgendaReserva,
   nomesAtividadesReserva,
   resumirParticipantesReserva,
   rotuloParticipanteComIdades,
   rotuloAtividadeReserva,
+  tipoHorarioNaAgenda,
 } from '../utils/reservaResumo';
 
 import dayjs from 'dayjs';
@@ -1651,7 +1653,7 @@ const adminTabs = [
   { id: 'configuracoes', label: 'Site', icon: FaCog },
 ] as const;
 
-const reservasVazias: Record<string, Reserva[]> = {};
+const reservasVazias: Reserva[] = [];
 
 export default function AdminDashboard() {
 
@@ -1727,10 +1729,10 @@ export default function AdminDashboard() {
     () => typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches,
   );
 
-  const [agendaDoDia, setAgendaDoDia] = useState<{ dia: string; reservas: Record<string, Reserva[]> } | null>(null);
+  const [agendaDoDia, setAgendaDoDia] = useState<{ dia: string; reservas: Reserva[] } | null>(null);
   const diaAgenda = dayjs(selectedDate).format('YYYY-MM-DD');
   const carregandoAgenda = agendaDoDia?.dia !== diaAgenda;
-  const reservas = carregandoAgenda ? reservasVazias : agendaDoDia.reservas;
+  const reservasDoDia = carregandoAgenda ? reservasVazias : agendaDoDia.reservas;
 
   const [indicadoresReservasCalendario, setIndicadoresReservasCalendario] = useState<
     Record<string, number>
@@ -1975,6 +1977,11 @@ export default function AdminDashboard() {
   const [modalDisponibilidade, setModalDisponibilidade] = useState(false);
 
   const [combos, setCombos] = useState<Combo[]>([]);
+  const reservas = useMemo(() => reservasDoDia.reduce((porHorario, reserva) => {
+    const horario = horarioNaAgendaReserva(reserva, pacotes, combos);
+    (porHorario[horario] ??= []).push(reserva);
+    return porHorario;
+  }, Object.create(null) as Record<string, Reserva[]>), [reservasDoDia, pacotes, combos]);
 
   const [modalCombo, setModalCombo] = useState(false);
 
@@ -3576,14 +3583,7 @@ export default function AdminDashboard() {
       const preReservas = reservasFiltradas.filter((reserva) => statusEhPreReserva(reserva)).length;
       console.log('✅ Reservas visíveis:', reservasFiltradas.length, '| Pré-reservas:', preReservas);
 
-      const reservasPorHorario = reservasFiltradas.reduce((acc, reserva) => {
-        const horario = reserva.horario || 'Não especificado';
-        if (!acc[horario]) acc[horario] = [];
-        acc[horario].push(reserva);
-        return acc;
-      }, {} as Record<string, Reserva[]>);
-
-      setAgendaDoDia({ dia: formatted, reservas: reservasPorHorario });
+      setAgendaDoDia({ dia: formatted, reservas: reservasFiltradas });
     };
 
     const unsubscribeString = onSnapshot(
@@ -9213,7 +9213,7 @@ export default function AdminDashboard() {
                                           <FaClock className="h-4 w-4" />
                                         </span>
                                         <div className="admin-reservas-group__title-copy">
-                                          <span className="admin-reservas-group__eyebrow">Horario</span>
+                                          <span className="admin-reservas-group__eyebrow">{tipoHorarioNaAgenda(horario)}</span>
                                           <p className="admin-reservas-group__time">{tituloHorario}</p>
                                         </div>
                                       </div>
@@ -9542,7 +9542,7 @@ export default function AdminDashboard() {
 
                                       <div className="admin-reservas-group__title-copy">
 
-                                        <span className="admin-reservas-group__eyebrow">Horario</span>
+                                        <span className="admin-reservas-group__eyebrow">{tipoHorarioNaAgenda(horario)}</span>
 
                                         <p className="admin-reservas-group__time">{tituloHorario}</p>
 
@@ -9987,7 +9987,7 @@ export default function AdminDashboard() {
                                 <FaClock className="h-4 w-4" />
                               </span>
                               <div className="admin-reservas-group__title-copy">
-                                <span className="admin-reservas-group__eyebrow">Horario</span>
+                                <span className="admin-reservas-group__eyebrow">{tipoHorarioNaAgenda(horario)}</span>
                                 <p className="admin-reservas-group__time">{tituloHorario}</p>
                               </div>
                             </div>
@@ -10200,7 +10200,7 @@ export default function AdminDashboard() {
                         key={`grupo-horario-${grupo.horario}`}
                         className="admin-reservation-list__group"
                         role="rowgroup"
-                        aria-label={`Reservas do horário ${grupo.tituloHorario}`}
+                        aria-label={`Reservas · ${grupo.tituloHorario}`}
                       >
                         <header className="admin-reservation-list__group-header">
                           <div className="admin-reservation-list__group-time">
@@ -10208,7 +10208,7 @@ export default function AdminDashboard() {
                               <FaClock className="h-4 w-4" />
                             </span>
                             <div>
-                              <span>Horário</span>
+                              <span>{tipoHorarioNaAgenda(grupo.horario)}</span>
                               <strong>{grupo.tituloHorario}</strong>
                             </div>
                           </div>
@@ -10569,7 +10569,7 @@ export default function AdminDashboard() {
                                 <FaClock className="h-4 w-4" />
                               </span>
                               <div>
-                                <span>Horario</span>
+                                <span>{tipoHorarioNaAgenda(horario)}</span>
                                 <strong>{tituloHorario}</strong>
                               </div>
                             </div>
@@ -10923,7 +10923,7 @@ export default function AdminDashboard() {
                               <div className="flex flex-shrink-0 flex-col gap-0.5 border-b border-slate-100 bg-slate-50 px-3 py-3">
                                 <span className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
                                   <FaClock className="h-3 w-3 text-[#8B4F23]" />
-                                  {horario}
+                                  {tipoHorarioNaAgenda(horario) === 'Faixa de visita' ? `Faixa · ${horario}` : horario}
                                 </span>
                                 <span className="text-xs text-slate-400">{lista.length} reserva{lista.length !== 1 ? 's' : ''} · {paxHorario} pax</span>
                               </div>

@@ -9,6 +9,7 @@ export type ParticipanteReservaResumo = {
   quantidade: number;
 };
 export type AtividadeReservaResumo = { id?: string; nome: string; pacoteIds?: string[] };
+type PacoteComHorario = AtividadeReservaResumo & { modoHorario?: string; horarioInicio?: string; horarioFim?: string };
 export type ReservaParaResumo = {
   participantesPorTipo?: Record<string, unknown>;
   idadesPorTipo?: Record<string, unknown>;
@@ -17,6 +18,7 @@ export type ReservaParaResumo = {
   bariatrica?: unknown;
   naoPagante?: unknown;
   atividade?: unknown;
+  horario?: unknown;
   pacoteNomes?: unknown;
   pacotes?: unknown;
   pacoteIds?: unknown;
@@ -257,3 +259,38 @@ export function rotuloAtividadeReserva(
     });
   return Array.from(new Map(labels.map((name) => [normalizar(name), name])).values()).join(' + ');
 }
+
+const horarioPadded = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
+const rotuloFaixaLivre = 'Faixa livre';
+
+export function horarioNaAgendaReserva(
+  reserva: ReservaParaResumo,
+  pacotes: readonly PacoteComHorario[],
+  combos: readonly AtividadeReservaResumo[] = [],
+): string {
+  const horarioSalvo = texto(reserva.horario) || 'Não especificado';
+  const idsDoCombo = (id: unknown) => combos.find(combo => id && combo.id === id)?.pacoteIds ?? [];
+  const grupos = reserva.gruposParticipacao ?? [];
+  const ids = new Set([
+    ...(Array.isArray(reserva.pacoteIds) ? reserva.pacoteIds.map(texto) : []),
+    ...idsDoCombo(reserva.comboId),
+    ...grupos.flatMap(grupo => grupo.pacoteIds?.length ? grupo.pacoteIds
+      : grupo.tipo === 'combo' ? idsDoCombo(grupo.refId) : [texto(grupo.refId)]),
+  ].filter(Boolean));
+  const chaveNome = (nome: string) => normalizar(limparNomeAtividade(nome)).replace(/^trilha (ecologica|vagafogo)$/, 'trilha');
+  const selecionados = ids.size > 0
+    ? [...ids].map(id => pacotes.find(pacote => pacote.id === id))
+    : nomesAtividadesReserva(reserva, pacotes, combos).map(nome => pacotes.find(pacote => chaveNome(pacote.nome) === chaveNome(nome)));
+  const faixas = selecionados.map(pacote => {
+    if (pacote?.modoHorario !== 'intervalo') return undefined;
+    const inicio = texto(pacote.horarioInicio);
+    const fim = texto(pacote.horarioFim);
+    return horarioPadded.test(inicio) && horarioPadded.test(fim) && inicio < fim ? `${inicio}–${fim}` : rotuloFaixaLivre;
+  });
+  const primeiraFaixa = faixas[0];
+  if (!primeiraFaixa || faixas.includes(undefined)) return horarioSalvo;
+  return faixas.every(faixa => faixa === primeiraFaixa) ? primeiraFaixa : rotuloFaixaLivre;
+}
+
+export const tipoHorarioNaAgenda = (horario: string) => horario === rotuloFaixaLivre
+  || (horario.includes('–') && horario.split('–').every(parte => horarioPadded.test(parte))) ? 'Faixa de visita' : 'Horário';

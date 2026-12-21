@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   nomeTipoParticipante, resumirParticipantesReserva, nomesAtividadesReserva, rotuloAtividadeReserva,
-  rotuloParticipanteComIdades, contarParticipantesReserva,
+  rotuloParticipanteComIdades, contarParticipantesReserva, horarioNaAgendaReserva, tipoHorarioNaAgenda,
 } from '../src/utils/reservaResumo.ts';
 
 const adultId = 'wo7n4CGFJYC6WO9Ez1wh';
@@ -10,6 +10,25 @@ const childId = 'gLfK8u6QR4pQum6wdX2y';
 const types = [{ id: adultId, nome: 'Adulto' }, { id: childId, nome: 'Criança' }];
 const counts = (reserva, catalog = types) => resumirParticipantesReserva(reserva, catalog)
   .map(({ label, inicial, quantidade }) => ({ label, inicial, quantidade }));
+
+test('agrupa trilha avulsa pela faixa do catálogo e mantém a hora do brunch e do combo', () => {
+  const trilha = { id: 'trilha', nome: 'Trilha Ecológica', modoHorario: 'intervalo', horarioInicio: '09:00', horarioFim: '16:00' };
+  const brunch = { id: 'brunch', nome: 'Brunch Gastronômico', modoHorario: 'lista' };
+  const pacotes = [brunch, trilha];
+  const combos = [{ id: 'combo', nome: 'Brunch + Trilha', pacoteIds: ['brunch', 'trilha'] }];
+  const reserva = { atividade: 'Trilha Ecológica', pacoteIds: ['trilha'], horario: '10:30' };
+  const copia = structuredClone(reserva);
+  assert.equal(horarioNaAgendaReserva(reserva, pacotes, combos), '09:00–16:00');
+  assert.equal(horarioNaAgendaReserva({ atividade: 'Trilha', horario: '10:00' }, pacotes, combos), '09:00–16:00');
+  assert.equal(horarioNaAgendaReserva({ atividade: 'Trilha', horario: '11:00', comboId: 'combo' }, pacotes, combos), '11:00');
+  assert.equal(horarioNaAgendaReserva({ pacoteIds: ['brunch', 'trilha'], horario: '09:00' }, pacotes, combos), '09:00');
+  assert.equal(horarioNaAgendaReserva({ pacoteIds: ['brunch'], horario: '13:00' }, pacotes, combos), '13:00');
+  assert.equal(horarioNaAgendaReserva({ pacoteIds: ['trilha', 'outro'], horario: '13:00' }, pacotes, combos), '13:00');
+  assert.equal(horarioNaAgendaReserva({ ...reserva, horario: '' }, [{ ...trilha, horarioFim: '' }]), 'Faixa livre');
+  assert.equal(tipoHorarioNaAgenda('09:00–16:00'), 'Faixa de visita');
+  assert.equal(tipoHorarioNaAgenda('09:00'), 'Horário');
+  assert.deepEqual(reserva, copia);
+});
 
 test('resolve os IDs do catálogo e mostra inicial com quantidade sem duplicar legado', () => {
   assert.deepEqual(counts({ participantesPorTipo: { [adultId]: 3, [childId]: 1 }, adultos: 3, criancas: 1 }), [
