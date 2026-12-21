@@ -14,15 +14,14 @@ import manualTable from '../../assets/gallery-curated/mesa-vista-do-alto-640.web
 import checkoutArt from '../../assets/fiscal/acoes/venda.webp';
 import productsArt from '../../assets/fiscal/acoes/catalogo.webp';
 import { fiscalProfiles, type FiscalProfile } from './fiscalProfiles';
-import { accessArt, draftArt, historyArt, issueArt, manualArt, overviewArt, profileArt, registerArt, reservationsArt, settingsArt, trackingArt } from './fiscalArtwork';
+import { accessArt, draftArt, historyArt, issueArt, manualArt, overviewArt, profileArt, reservationsArt, settingsArt, trackingArt } from './fiscalArtwork';
 import type { FiscalRole } from './fiscalApi';
 
 const pages = [
   { id: 'resumo', label: 'Visão geral', icon: overviewArt, photo: hero, description: 'Emita notas de balcão e acompanhe a situação fiscal da Vagafogo.' },
-  { id: 'pdv', label: 'PDV de balcão', icon: checkoutArt, photo: counter, description: 'Venda produtos e serviços na mesma compra com Pix ou dinheiro.' },
-  { id: 'produtos', label: 'Produtos e serviços', icon: productsArt, photo: table, description: 'Gerencie fotos, preços e o tipo fiscal de cada item do balcão.' },
+  { id: 'pdv', label: 'Caixa', icon: checkoutArt, photo: counter, description: 'Monte a venda de balcão, receba e acompanhe as notas da compra.' },
+  { id: 'produtos', label: 'Configuração do PDV', icon: productsArt, photo: table, description: 'Gerencie o catálogo, importe a planilha e teste o caixa.' },
   { id: 'balcao', label: 'Emissão manual', icon: issueArt, photo: food, description: 'Prepare a nota em três etapas, dos itens à revisão.' },
-  { id: 'caixa', label: 'Caixa misto', icon: registerArt, photo: counter, description: 'Teste entradas e produtos no mesmo carrinho com um pagamento simulado.' },
   { id: 'rascunhos', label: 'Rascunhos', icon: draftArt, photo: windowPhoto, description: 'Retome uma venda salva ou deixe o preparo para outro membro da equipe.' },
   { id: 'acompanhamento', label: 'Acompanhamento', icon: trackingArt, photo: forest, description: 'Confira as autorizações, consulte rejeições e baixe PDF e XML.' },
   { id: 'reservas', label: 'Notas das reservas', icon: reservationsArt, photo: trailPhoto, description: 'Pagamento, emissão e documentos de cada reserva.' },
@@ -35,7 +34,7 @@ const pages = [
 export type FiscalSection = (typeof pages)[number]['id'];
 
 const menuGroups: { label: string; sections: FiscalSection[] }[] = [
-  { label: 'Operação', sections: ['resumo', 'pdv', 'balcao', 'caixa', 'rascunhos'] },
+  { label: 'Operação', sections: ['resumo', 'pdv', 'balcao', 'rascunhos'] },
   { label: 'Consultas', sections: ['acompanhamento', 'reservas', 'historico'] },
   { label: 'Gestão e ajuda', sections: ['produtos', 'configuracao', 'acessos', 'ajuda'] },
 ];
@@ -57,7 +56,7 @@ type PortalProps = {
 export function FiscalPortalLayout({ section, children, dashboard, pending, loading, role, expanded, onSection, onRefresh, onNewSale, onSignOut }: PortalProps) {
   const activePage = pages.find(page => page.id === section) ?? pages[0];
   const visiblePages = pages.filter(page => (page.id !== 'acessos' || (expanded && role !== 'contador')) && (page.id !== 'rascunhos' || expanded)
-    && ((page.id !== 'pdv' && page.id !== 'produtos') || role !== 'contador'));
+    && (page.id !== 'pdv' || role !== 'contador'));
   const main = useRef<HTMLElement>(null);
   const profileMenu = useRef<HTMLDetailsElement>(null);
   const previousSection = useRef(section);
@@ -139,7 +138,9 @@ export function FiscalPortalLayout({ section, children, dashboard, pending, load
                   <h1>Notas fiscais</h1>
                 </div>
                 <p>{activePage.description}</p>
-                <button type="button" className="fiscal-primary" onClick={() => onNewSale()}>Nova nota de balcão <FiscalGlyph art="forward" /></button>
+                <button type="button" className="fiscal-primary" onClick={() => role === 'contador' ? onNewSale() : onSection('pdv')}>
+                  {role === 'contador' ? 'Nova nota de balcão' : 'Abrir caixa'} <FiscalGlyph art="forward" />
+                </button>
               </div>
             </div>
             {dashboard}

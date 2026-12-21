@@ -47,8 +47,8 @@ const etapasEmissao = [
 
 export type CorrecaoFiscal = { referenciaVenda: string; modelo: ModeloFiscal; centavos: number; motivo?: string };
 
-export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial = 'balcao', draft, correcao, draftEnabled, podeEmitirOficial = true }:
-  { request: FiscalRequest; acompanhar: (filtro?: string) => void; regras: () => void; saldo: number | null; perfilInicial?: Perfil; draft?: Draft; correcao?: CorrecaoFiscal; draftEnabled?: boolean; podeEmitirOficial?: boolean }) {
+export function FiscalBalcao({ request, acompanhar, regras, abrirCatalogo, saldo, perfilInicial = 'balcao', draft, correcao, draftEnabled, podeEmitirOficial = true }:
+  { request: FiscalRequest; acompanhar: (filtro?: string) => void; regras: () => void; abrirCatalogo?: () => void; saldo: number | null; perfilInicial?: Perfil; draft?: Draft; correcao?: CorrecaoFiscal; draftEnabled?: boolean; podeEmitirOficial?: boolean }) {
   const initial = draft?.dados;
   const [perfil, setPerfil] = useState<Perfil>(initial?.perfil ?? perfilInicial);
   const [modeloProduto, setModeloProduto] = useState<'nfce' | 'nfe'>((correcao?.modelo ?? initial?.modelo) === 'nfe' ? 'nfe' : 'nfce');
@@ -223,7 +223,7 @@ export function FiscalBalcao({ request, acompanhar, regras, saldo, perfilInicial
           limite={perfil !== 'trilha' && linhas.length >= 30} onAdd={usarCatalogo} />}
         {catalogStatus === 'loading' && <p className="fiscal-help" role="status">Carregando catálogo…</p>}
         {catalogStatus === 'error' && <p role="alert" className="fiscal-help">Catálogo indisponível. Você ainda pode preencher a venda manualmente.</p>}
-        {catalogStatus === 'loaded' && catalogo.length === 0 && <div className="fiscal-help">Catálogo vazio. <button type="button" onClick={regras}>Importar catálogo <FiscalGlyph art="forward" /></button></div>}
+        {catalogStatus === 'loaded' && catalogo.length === 0 && <div className="fiscal-help">Catálogo vazio. {abrirCatalogo && <button type="button" onClick={abrirCatalogo}>Importar catálogo <FiscalGlyph art="forward" /></button>}</div>}
         {perfil === 'trilha' ? <div className="fiscal-form-grid">
           <label>Descrição do serviço<input required maxLength={2000} value={descricao} onChange={e => setDescricao(e.target.value)} /></label>
           <label>Valor total (R$)<input required inputMode="decimal" value={valorServico} placeholder="0,00" onChange={e => setValorServico(e.target.value)} /></label>
@@ -333,11 +333,6 @@ export function FiscalRegras({ request, refresh }: { request: FiscalRequest; ref
   const [status, setStatus] = useState('');
   const [erro, setErro] = useState('');
   const [busy, setBusy] = useState(false);
-  const [arquivo, setArquivo] = useState<File | null>(null);
-  const [catalogo, setCatalogo] = useState<{ total: number; atualizadoEm: number | null }>({ total: 0, atualizadoEm: null });
-  const [importando, setImportando] = useState(false);
-  const [importacao, setImportacao] = useState('');
-  const [erroImportacao, setErroImportacao] = useState('');
   useEffect(() => {
     let ativo = true;
     request('emissao/configuracao').then(r => r.json()).then(r => { if (ativo) setConfig(r.config); }).catch(e => { if (ativo) setErro(mensagem(e)); });
@@ -346,9 +341,6 @@ export function FiscalRegras({ request, refresh }: { request: FiscalRequest; ref
   useEffect(() => {
     let ativo = true;
     request('emissao/emitente').then(r => r.json()).then(r => { if (ativo) setEmitente(r); }).catch(() => {});
-    request('emissao/catalogo').then(r => r.json()).then(r => {
-      if (ativo) setCatalogo({ total: Array.isArray(r.itens) ? r.itens.length : 0, atualizadoEm: r.atualizadoEm ?? null });
-    }).catch(() => {});
     return () => { ativo = false; };
   }, [request, refresh]);
   async function salvar(e: FormEvent) {
@@ -359,24 +351,7 @@ export function FiscalRegras({ request, refresh }: { request: FiscalRequest; ref
     } catch (e) { setErro(mensagem(e)); }
     finally { setBusy(false); }
   }
-  async function importar(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!arquivo || importando) return;
-    const form = e.currentTarget;
-    setImportando(true); setImportacao(''); setErroImportacao('');
-    try {
-      if (arquivo.size > 650_000 || !arquivo.name.toLowerCase().endsWith('.csv')) throw new Error('Selecione o relatório .csv do CPlug, com até 650 KB.');
-      const bytes = await arquivo.arrayBuffer();
-      let csv: string;
-      try { csv = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
-      catch { csv = new TextDecoder('windows-1252').decode(bytes); }
-      const resultado = await (await request('emissao/catalogo', json({ csv }, 'PUT'))).json();
-      setCatalogo(resultado); setImportacao(`${resultado.total} itens disponíveis na emissão manual.`);
-      setArquivo(null); form.reset();
-    } catch (e) { setErroImportacao(mensagem(e)); }
-    finally { setImportando(false); }
-  }
-  return <><article className="fiscal-box fiscal-rule-box" id="fiscal-regras" aria-labelledby="fiscal-rule-title">
+  return <article className="fiscal-box fiscal-rule-box" id="fiscal-regras" aria-labelledby="fiscal-rule-title">
     <FiscalHeading icon="settings" id="fiscal-rule-title" title="Regras fiscais de balcão"
       detail="Confira o cadastro estadual e revise com a contabilidade os modelos de brunch e trilha usados neste painel." />
     <h3 className="fiscal-subhead"><FiscalGlyph art="security" /> Cadastro para NF-e e NFC-e</h3>
@@ -410,18 +385,50 @@ export function FiscalRegras({ request, refresh }: { request: FiscalRequest; ref
       </fieldset>
       <button type="submit" className="fiscal-primary" disabled={busy}>{busy ? 'Salvando…' : 'Salvar regras fiscais'}</button>
     </form>}
-  </article>
-  <section className="fiscal-box fiscal-rule-box" id="fiscal-catalogo" aria-labelledby="fiscal-catalogo-title">
-    <FiscalHeading icon="catalog" tone="sand" id="fiscal-catalogo-title" title="Catálogo privado do CPlug"
-      detail="Importe o relatório de produtos para preencher os itens e valores iniciais no caixa." />
+  </article>;
+}
+
+export function FiscalImportarCatalogo({ request }: { request: FiscalRequest }) {
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [catalogo, setCatalogo] = useState<{ total: number; atualizadoEm: number | null }>({ total: 0, atualizadoEm: null });
+  const [importando, setImportando] = useState(false);
+  const [importacao, setImportacao] = useState('');
+  const [erroImportacao, setErroImportacao] = useState('');
+  useEffect(() => {
+    let ativo = true;
+    request('emissao/catalogo').then(r => r.json()).then(r => {
+      if (ativo) setCatalogo({ total: r.total ?? r.itens?.length ?? 0, atualizadoEm: r.atualizadoEm ?? null });
+    }).catch(error => { if (ativo) setErroImportacao(mensagem(error)); });
+    return () => { ativo = false; };
+  }, [request]);
+  async function importar(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!arquivo || importando) return;
+    const form = e.currentTarget;
+    setImportando(true); setImportacao(''); setErroImportacao('');
+    try {
+      if (arquivo.size > 650_000 || !arquivo.name.toLowerCase().endsWith('.csv')) throw new Error('Selecione uma planilha .csv de até 650 KB.');
+      const bytes = await arquivo.arrayBuffer();
+      let csv: string;
+      try { csv = new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+      catch { csv = new TextDecoder('windows-1252').decode(bytes); }
+      const resultado = await (await request('emissao/catalogo', json({ csv }, 'PUT'))).json();
+      setCatalogo(resultado); setImportacao(`${resultado.total} itens importados · ${resultado.ativos} disponíveis no caixa.`);
+      setArquivo(null); form.reset();
+    } catch (err) { setErroImportacao(mensagem(err)); }
+    finally { setImportando(false); }
+  }
+  return <section className="fiscal-box fiscal-rule-box" id="fiscal-catalogo" aria-labelledby="fiscal-catalogo-title">
+    <FiscalHeading icon="catalog" tone="sand" id="fiscal-catalogo-title" title="Importar catálogo do CPlug"
+      detail="Selecione o relatório do CPlug ou a planilha corrigida. As edições feitas no PDV têm prioridade sobre a planilha." />
     <p className="fiscal-help">{catalogo.total ? `${catalogo.total} itens cadastrados${catalogo.atualizadoEm ? ` · atualizado em ${new Date(catalogo.atualizadoEm).toLocaleString('pt-BR')}` : ''}` : 'Nenhum catálogo importado.'}</p>
     <form onSubmit={importar}>
       <div className="fiscal-catalog fiscal-import">
         <label>Relatório de produtos (.csv)<input type="file" accept=".csv,text/csv" required onChange={e => setArquivo(e.target.files?.[0] ?? null)} /></label>
-        <button type="submit" disabled={!arquivo || importando}><FiscalGlyph art="catalog" /> {importando ? 'Importando…' : catalogo.total ? 'Substituir catálogo' : 'Importar catálogo'}</button>
+        <button type="submit" disabled={!arquivo || importando}><FiscalGlyph art="catalog" /> {importando ? 'Importando…' : catalogo.total ? 'Atualizar da planilha' : 'Importar catálogo'}</button>
       </div>
       {importacao && <p className="fiscal-success" role="status">{importacao}</p>}
       {erroImportacao && <p className="fiscal-alert" role="alert">{erroImportacao}</p>}
     </form>
-  </section></>;
+  </section>;
 }

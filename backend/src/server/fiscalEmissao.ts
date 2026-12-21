@@ -133,13 +133,14 @@ export function montarRotasEmissaoFiscal(router: Router) {
   }));
   router.get('/emissao/catalogo', wrap(async (_req, res) => {
     const data = (await dbFiscal().collection('_fiscal_config').doc('catalogo').get()).data();
-    res.json({ itens: Array.isArray(data?.itens) ? data.itens : [], atualizadoEm: data?.atualizadoEm || null });
+    const itens = Array.isArray(data?.itens) ? data.itens : [];
+    res.json({ itens: itens.filter(item => item.ativo !== false), total: itens.length, atualizadoEm: data?.atualizadoEm || null });
   }));
-  router.put('/emissao/catalogo', wrap(async (req, res) => {
+  router.put('/emissao/catalogo', exigirAdminFiscal, wrap(async (req, res) => {
     const itens = lerCatalogoCPlug(req.body?.csv);
     const atualizadoEm = Date.now();
     await dbFiscal().collection('_fiscal_config').doc('catalogo').set({ itens, atualizadoEm, atualizadoPor: obterIdentidadeFiscal(res).uid });
-    res.json({ total: itens.length, atualizadoEm });
+    res.json({ total: itens.length, ativos: itens.filter(item => item.ativo !== false).length, atualizadoEm });
   }));
   router.get('/pdv/catalogo', wrap(async (_req, res) => {
     const itens = await catalogoPdv();

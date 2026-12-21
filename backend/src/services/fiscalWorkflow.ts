@@ -207,7 +207,7 @@ export async function criarPreviaCaixaTeste(raw: Record<string, unknown>, uid: s
   const [config, catalogo] = await Promise.all([configFiscal(), db.collection(CONFIG).doc('catalogo').get()]);
   const itens = catalogo.get('itens');
   const autorizacao = `TESTE-${vendaId.replace(/-/g, '').slice(0, 22).toUpperCase()}`;
-  const { documentos, centavos } = prepararDocumentosCaixaTeste(raw.itens, Array.isArray(itens) ? itens : [],
+  const { documentos, centavos } = prepararDocumentosCaixaTeste(raw.itens, Array.isArray(itens) ? itens.filter(item => item.ativo !== false) : [],
     { forma, autorizacao, cnpj: '11222333000181' }, config);
   const token = randomUUID();
   await db.collection(RASCUNHOS).doc(token).create({ tipo: 'caixa_teste', uid, vendaId, forma, autorizacao, documentos, centavos,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { FiscalGlyph } from './FiscalGlyph';
 import { FiscalHeading } from './FiscalHeading';
 import { FiscalSteps } from './FiscalSteps';
@@ -43,6 +43,8 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
   const [busca, setBusca] = useState('');
   const [perfil, setPerfil] = useState('todos');
   const [limite, setLimite] = useState(24);
+  const [brunchAberto, setBrunchAberto] = useState(false);
+  const categoriasId = useId();
   const [carrinho, setCarrinho] = useState<Linha[]>([]);
   const [catalogoLido, setCatalogoLido] = useState(false);
   const [etapa, setEtapa] = useState(() => idAnterior() ? 2 : 0);
@@ -104,6 +106,10 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
 
   const encontrados = catalogo.produtos.filter(item => item.ativo && (perfil === 'todos' || perfil === item.perfil)
     && normalizarBusca(`${item.descricao} ${item.codigo}`).includes(normalizarBusca(busca)));
+  const categoriasBrunch = encontrados.some(item => item.perfil === 'brunch')
+    ? catalogo.produtos.filter(item => item.ativo && item.perfil === 'brunch') : [];
+  const outrosItens = encontrados.filter(item => item.perfil !== 'brunch');
+  const podeAdicionar = (item: ProdutoPdv) => item.centavos > 0 && (carrinho.length < 30 || carrinho.some(l => l.item.codigo === item.codigo));
   const totais = carrinho.reduce((total, linha) => {
     total[linha.item.perfil === 'trilha' ? 'servico' : 'produto'] += linha.item.centavos * linha.quantidade;
     return total;
@@ -195,13 +201,31 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
       {catalogo.carregando && <p role="status">Carregando itens…</p>}
       {catalogo.erro && <p role="alert">{catalogo.erro} <button type="button" onClick={() => setRevisaoCatalogo(n => n + 1)}>Atualizar</button></p>}
       {!catalogo.carregando && !catalogo.erro && !encontrados.length && <p>Nenhum item encontrado.</p>}
-      <ul className="pdv-grade">{encontrados.slice(0, limite).map(item => <li key={item.codigo}>
-        <button type="button" onClick={() => mudarQuantidade(item, 1)} aria-label={`Adicionar ${item.descricao}`} disabled={!item.centavos || (carrinho.length >= 30 && !carrinho.some(l => l.item.codigo === item.codigo))}>
+      <ul className="pdv-grade">
+      {categoriasBrunch.length > 0 && <li className="pdv-grupo-brunch" data-aberto={brunchAberto}>
+        <button type="button" aria-label="Escolher categoria do brunch" aria-expanded={brunchAberto} aria-controls={categoriasId}
+          onClick={() => setBrunchAberto(aberto => !aberto)}>
+          <FotoPdv item={categoriasBrunch[0]} request={request} /><span className="pdv-produto"><strong>Brunch</strong>
+            <span><small>{categoriasBrunch.length} {categoriasBrunch.length === 1 ? 'categoria' : 'categorias'}</small><FiscalGlyph art="expand" /></span></span>
+        </button>
+        <ul id={categoriasId} className="pdv-brunch-categorias" hidden={!brunchAberto}>{brunchAberto && categoriasBrunch.map(item => {
+          const categoria = item.descricao.replace(/^brunch\s*/i, '') || item.descricao;
+          const quantidade = carrinho.find(linha => linha.item.codigo === item.codigo)?.quantidade ?? 0;
+          return <li key={item.codigo}>
+            <button type="button" onClick={() => mudarQuantidade(item, 1)} disabled={!podeAdicionar(item)} aria-label={`Adicionar ${item.descricao}`}>
+              <span><strong>{categoria}</strong>{quantidade > 0 && <small>{quantidade} no carrinho</small>}</span>
+              <b>{item.centavos ? moedaPdv(item.centavos) : 'Definir preço'}</b><span className="pdv-adicionar" aria-hidden="true">+</span>
+            </button>
+          </li>;
+        })}</ul>
+      </li>}
+      {outrosItens.slice(0, limite).map(item => <li key={item.codigo}>
+        <button type="button" onClick={() => mudarQuantidade(item, 1)} aria-label={`Adicionar ${item.descricao}`} disabled={!podeAdicionar(item)}>
           <FotoPdv item={item} request={request} /><span className="pdv-produto"><small>{perfisPdv[item.perfil]}</small><strong>{item.descricao}</strong>
             <span><b>{item.centavos ? moedaPdv(item.centavos) : 'Definir preço'}</b><span className="pdv-adicionar" aria-hidden="true">+</span></span></span>
         </button>
       </li>)}</ul>
-      {encontrados.length > limite && <button type="button" onClick={() => setLimite(n => n + 24)}>Mostrar mais itens</button>}
+      {outrosItens.length > limite && <button type="button" onClick={() => setLimite(n => n + 24)}>Mostrar mais itens</button>}
     </div><aside className="pdv-carrinho" aria-label="Carrinho da venda"><h4><FiscalGlyph art="basket" /> Carrinho <span aria-live="polite">{qtd}</span></h4>
       {!carrinho.length ? <p>Selecione um item do catálogo para começar.</p> : <ul>{carrinho.map(({ item, quantidade }) => <li key={item.codigo}>
         <div><strong>{item.descricao}</strong><small>{moedaPdv(item.centavos)} por unidade</small></div>

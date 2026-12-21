@@ -6,7 +6,7 @@ import brunchFoto from '../../assets/gallery-curated/paes-e-acompanhamentos-640.
 import trilhaFoto from '../../assets/trilhaecologica/trilhaecologica-2.jpg';
 
 export type ProdutoPdv = Catalogo & { ativo: boolean; temFoto: boolean; versao: number };
-export const perfisPdv = { brunch: 'Brunch', trilha: 'Serviço', balcao: 'Revenda' } as const;
+export const perfisPdv = { brunch: 'Brunch', trilha: 'Serviço', balcao: 'Produto' } as const;
 export const moedaPdv = (valor: number) => (valor / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 export const erroPdv = (error: unknown) => error instanceof Error ? error.message : 'Não foi possível concluir a operação.';
 export const jsonPdv = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
@@ -129,12 +129,12 @@ export function FiscalPdvCatalogo({ request, irAoCaixa }: { request: FiscalReque
         <label>Código<input required maxLength={40} readOnly={!novo} value={produto.codigo} onChange={e => setProduto({ ...produto, codigo: e.target.value })} /></label>
         <label>Preço (R$)<input required inputMode="decimal" value={preco} onChange={e => setPreco(e.target.value)} /></label>
         <label>Tipo do item<select value={produto.perfil} onChange={e => setProduto({ ...produto, perfil: e.target.value as ProdutoPdv['perfil'] })}>
-          <option value="balcao">Revenda · NFC-e / NF-e</option><option value="brunch">Brunch · NFC-e / NF-e</option><option value="trilha">Serviço · NFS-e</option>
+          <option value="balcao">Produto · NFC-e / NF-e</option><option value="brunch">Brunch · NFC-e / NF-e</option><option value="trilha">Serviço · NFS-e</option>
         </select></label>
         <label>Unidade<input maxLength={6} value={produto.unidade} onChange={e => setProduto({ ...produto, unidade: e.target.value })} /></label>
         <label className="pdv-check"><input type="checkbox" checked={produto.ativo} onChange={e => setProduto({ ...produto, ativo: e.target.checked })} /> Disponível para venda</label>
       </div></div>
-      {produto.perfil === 'balcao' ? <fieldset className="pdv-campos"><legend>Classificação fiscal da revenda</legend>
+      {produto.perfil === 'balcao' ? <fieldset className="pdv-campos"><legend>Classificação fiscal do produto</legend>
         {camposFiscais.map(([chave, label, tamanho]) => <label key={chave}>{label}<input inputMode="numeric" maxLength={tamanho}
           value={produto[chave]} onChange={e => setProduto({ ...produto, [chave]: e.target.value })} required={produto.ativo && chave !== 'cest'} /></label>)}
       </fieldset> : <p className="fiscal-help">{produto.perfil === 'trilha' ? 'A NFS-e usa a configuração fiscal aprovada de trilha e visitação.' : 'A alimentação usa as regras fiscais do brunch cadastradas no painel.'}</p>}
@@ -146,6 +146,7 @@ export function FiscalPdvCatalogo({ request, irAoCaixa }: { request: FiscalReque
       <label>Tipo<select value={perfil} onChange={e => { setPerfil(e.target.value); setLimite(30); }}><option value="todos">Todos</option>
         {Object.entries(perfisPdv).map(([id, nome]) => <option key={id} value={id}>{nome}</option>)}</select></label></div>
     {carregando && <p role="status">Carregando o catálogo…</p>}
+    {!carregando && !erroCarga && produtos.length > 0 && <p className="fiscal-help">{produtos.length} cadastrados · {produtos.filter(item => item.ativo).length} disponíveis no caixa</p>}
     {!carregando && !encontrados.length && !erroCarga && <p>Nenhum item encontrado.</p>}
     <ul className="pdv-grade pdv-grade-gestao">{encontrados.slice(0, limite).map(item => <li key={item.codigo}>
       <FotoPdv request={request} item={item} /><div><small>{perfisPdv[item.perfil]} · {item.codigo}{item.ativo ? '' : ' · Inativo'}</small>

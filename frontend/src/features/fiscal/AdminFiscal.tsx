@@ -1,6 +1,6 @@
 import { FiscalGlyph } from './FiscalGlyph';
 import { useEffect, useState } from 'react';
-import { FiscalBalcao, FiscalRegras, type CorrecaoFiscal } from './FiscalBalcao';
+import { FiscalBalcao, FiscalImportarCatalogo, FiscalRegras, type CorrecaoFiscal } from './FiscalBalcao';
 import { FiscalAcompanhamento } from './FiscalAcompanhamento';
 import { FiscalCaixaMisto } from './FiscalCaixaMisto';
 import { FiscalPdv } from './FiscalPdv';
@@ -26,7 +26,11 @@ const configSections = [
   { id: 'fiscal-conexao', label: 'Conexão e créditos', icon: 'connection' },
   { id: 'fiscal-prontidao', label: 'Preparação do emissor', icon: 'review' },
   { id: 'fiscal-regras', label: 'Regras de emissão', icon: 'settings' },
-  { id: 'fiscal-catalogo', label: 'Catálogo CPlug', icon: 'catalog' },
+] as const;
+const opcoesPdv = [
+  { id: 'itens', label: 'Produtos e serviços', icon: 'catalog' },
+  { id: 'importacao', label: 'Importar planilha', icon: 'sheet' },
+  { id: 'teste', label: 'Simulação do caixa', icon: 'register' },
 ] as const;
 
 function salvarArquivo(blob: Blob, nome: string) {
@@ -41,6 +45,7 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
   const [ready, setReady] = useState<Prontidao | null>(null);
   const [certificado, setCertificado] = useState<Certificado | null>(null);
   const [section, setSection] = useState<FiscalSection>(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('secao') === 'manual' ? 'ajuda' : 'resumo');
+  const [opcaoPdv, setOpcaoPdv] = useState<(typeof opcoesPdv)[number]['id']>('itens');
   const [saleProfile, setSaleProfile] = useState<FiscalProfile>('balcao');
   const [draft, setDraft] = useState<Draft>();
   const [correcao, setCorrecao] = useState<CorrecaoFiscal>();
@@ -124,6 +129,7 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
     else {
       if (sectionId === 'acompanhamento' && section !== sectionId) setBuscaEmissao('');
       if (sectionId === 'reservas' && section !== sectionId) setBuscaReserva('');
+      if (sectionId === 'produtos') setOpcaoPdv('itens');
       setSection(sectionId);
     }
   }
@@ -148,12 +154,17 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
     {section === 'configuracao' && <nav className="fiscal-jump-grid" aria-label="Partes da configuração fiscal">
       {configSections.map(({ id, label, icon }) => <a key={id} href={`#${id}`}><FiscalIcon icon={icon} /> <span>{label}</span></a>)}
     </nav>}
-    {section === 'balcao' && <FiscalBalcao key={draft?.id || correcao?.referenciaVenda || 'new'} perfilInicial={saleProfile} draft={draft} correcao={correcao} draftEnabled={expanded} podeEmitirOficial={role !== 'contador'} request={request} regras={() => setSection('configuracao')} acompanhar={(filtro = '') => { setBuscaEmissao(filtro); setSection('acompanhamento'); setReload(value => value + 1); }} saldo={saldo} />}
-    {section === 'balcao' && role !== 'contador' && !draft && !correcao && <button type="button" onClick={() => setSection('pdv')}><FiscalGlyph art="basket" /> Venda com produtos e serviços no PDV</button>}
-    {section === 'pdv' && role !== 'contador' && <FiscalPdv request={request} editarCatalogo={() => setSection('produtos')}
+    {section === 'balcao' && <FiscalBalcao key={draft?.id || correcao?.referenciaVenda || 'new'} perfilInicial={saleProfile} draft={draft} correcao={correcao} draftEnabled={expanded} podeEmitirOficial={role !== 'contador'} request={request} regras={() => setSection('configuracao')} abrirCatalogo={role === 'contador' ? undefined : () => { setOpcaoPdv('importacao'); setSection('produtos'); }} acompanhar={(filtro = '') => { setBuscaEmissao(filtro); setSection('acompanhamento'); setReload(value => value + 1); }} saldo={saldo} />}
+    {section === 'balcao' && role !== 'contador' && !draft && !correcao && <button type="button" onClick={() => setSection('pdv')}><FiscalGlyph art="basket" /> Abrir caixa para venda mista</button>}
+    {section === 'pdv' && role !== 'contador' && <FiscalPdv request={request} editarCatalogo={() => navigate('produtos')}
       acompanhar={referencia => { setBuscaEmissao(referencia); setSection('acompanhamento'); }} />}
-    {section === 'produtos' && role !== 'contador' && <FiscalPdvCatalogo request={request} irAoCaixa={() => setSection('pdv')} />}
-    {section === 'caixa' && <FiscalCaixaMisto request={request} acompanhar={filtro => { setBuscaEmissao(filtro); setSection('acompanhamento'); }} />}
+    {section === 'produtos' && <>
+      {role !== 'contador' && <nav className="pdv-config-opcoes" aria-label="Configuração do caixa">{opcoesPdv.map(({ id, label, icon }) => <button type="button" key={id}
+        aria-pressed={opcaoPdv === id} onClick={() => setOpcaoPdv(id)}><FiscalGlyph art={icon} /> {label}</button>)}</nav>}
+      {role !== 'contador' && opcaoPdv === 'itens' && <FiscalPdvCatalogo request={request} irAoCaixa={() => setSection('pdv')} />}
+      {role !== 'contador' && opcaoPdv === 'importacao' && <FiscalImportarCatalogo request={request} />}
+      {(role === 'contador' || opcaoPdv === 'teste') && <FiscalCaixaMisto request={request} acompanhar={filtro => { setBuscaEmissao(filtro); setSection('acompanhamento'); }} />}
+    </>}
     {section === 'acompanhamento' && <FiscalAcompanhamento request={request} buscaInicial={buscaEmissao} />}
     {section === 'reservas' && <FiscalReservas request={request} podeRevisar={role !== 'contador'} refresh={reload} buscaInicial={buscaReserva} />}
     {section === 'rascunhos' && expanded && <FiscalRascunhos request={request} onNew={() => openSale()} onOpen={selected => { setCorrecao(undefined); setDraft(selected); setSection('balcao'); }} />}

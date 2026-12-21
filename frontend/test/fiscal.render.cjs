@@ -34,6 +34,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   let vendaPdv;
   const produtosPdv = [
     { codigo: '1', descricao: 'Brunch Adulto', perfil: 'brunch', centavos: 13000, ativo: true, versao: 0, temFoto: false },
+    { codigo: '2', descricao: 'Brunch Infantil 5-12 Anos', perfil: 'brunch', centavos: 5000, ativo: true, versao: 0, temFoto: false },
     { codigo: '4', descricao: 'Trilha Adulto', perfil: 'trilha', centavos: 4000, ativo: true, versao: 0, temFoto: false },
   ];
   global.fetch = async (url, options) => {
@@ -205,7 +206,7 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.ok(view.root.findAllByType('select').some(input => input.props.disabled && input.props.value === 'nfe'));
     assert.equal(calls.some(url => /\/(previa|confirmar|verificar)$/.test(url)), false);
     await act(async () => button('Configuração fiscal').props.onClick());
-    assert.match(text(), /Preparação do emissor/); assert.match(text(), /Catálogo privado do CPlug/); assert.doesNotMatch(text(), /Cliente de teste/);
+    assert.match(text(), /Preparação do emissor/); assert.match(text(), /Regras fiscais de balcão/); assert.doesNotMatch(text(), /Cliente de teste/);
     await act(async () => button('Histórico de serviços').props.onClick());
     assert.match(text(), /Cliente de teste/);
     await act(async () => view.root.findAllByType('input').find(i => i.props.type === 'search').props.onChange({ target: { value: 'inexistente' } }));
@@ -336,7 +337,10 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     await act(async () => view.root.findByProps({ placeholder: 'Cole o código da reserva' }).props.onChange({ target: { value: 'reserva-autorizada' } }));
     await act(async () => view.root.findAllByType('form')[0].props.onSubmit({ preventDefault() {} }));
     assert.doesNotMatch(text(), /Equipe de teste/);
-    await act(async () => button('Caixa misto').props.onClick());
+    await act(async () => button('Configuração do PDV').props.onClick());
+    await act(async () => button('Importar planilha').props.onClick());
+    assert.match(text(), /Importar catálogo do CPlug/);
+    await act(async () => button('Simulação do caixa').props.onClick());
     const artesCaixa = view.root.findAllByProps({ className: 'fiscal-step-art' }).map(step => step.findAllByType('img')[0].props.src);
     assert.equal(new Set(artesCaixa).size, 3);
     for (const [term, descricao] of [['trilha', 'Trilha'], ['brunch adulto', 'Brunch Adulto']]) {
@@ -375,12 +379,16 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     await act(async () => view.update(React.createElement(Fiscal, { expanded: true })));
     const nav = view.root.findByProps({ 'aria-label': 'Seções do painel fiscal' });
     const icons = nav.findAllByType('button').map(item => item.findByType('img').props.src);
-    assert.equal(icons.length, 12);
+    assert.equal(icons.length, 11);
     assert.equal(new Set(icons).size, icons.length, 'Cada aba usa uma arte distinta');
     const avatar = view.root.findByProps({ className: 'fiscal-profile-avatar' }).findByType('img').props.src;
     assert.ok(!icons.includes(avatar), 'O ícone do perfil tem arte própria');
-    await act(async () => button('PDV de balcão').props.onClick());
+    await act(async () => button('Caixa').props.onClick());
+    assert.equal(view.root.findAllByProps({ 'aria-label': 'Adicionar Brunch Adulto' }).length, 0);
+    await act(async () => view.root.findByProps({ 'aria-label': 'Escolher categoria do brunch' }).props.onClick());
+    assert.ok(view.root.findByProps({ 'aria-label': 'Adicionar Brunch Infantil 5-12 Anos' }));
     await act(async () => view.root.findByProps({ 'aria-label': 'Adicionar Brunch Adulto' }).props.onClick());
+    assert.ok(view.root.findAllByType('small').some(item => item.children.join('') === '1 no carrinho'));
     await act(async () => view.root.findByProps({ 'aria-label': 'Adicionar Trilha Adulto' }).props.onClick());
     await act(async () => button('Revisar e pagar').props.onClick());
     assert.match(text(), /R\$\s*170,00/);
@@ -394,6 +402,6 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     await act(async () => button('Gerenciar produtos').props.onClick());
     await act(async () => view.root.findByProps({ 'aria-label': 'Editar Brunch Adulto' }).props.onClick());
     assert.ok(view.root.findAllByType('input').some(i => i.props.type === 'file'));
-    assert.match(text(), /Revenda · NFC-e \/ NF-e/);
+    assert.match(text(), /Produto · NFC-e \/ NF-e/);
   } finally { if (view) await act(async () => view.unmount()); global.fetch = previous; global.IS_REACT_ACT_ENVIRONMENT = previousAct; global.document = previousDocument; URL.createObjectURL = previousBlobUrl; }
 });

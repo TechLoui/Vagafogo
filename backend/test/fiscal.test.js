@@ -261,6 +261,25 @@ test('lê CSV de catálogo com cabeçalhos repetidos, valor com vírgula e descr
   assert.throws(() => lerCatalogoCPlug('coluna,errada\n1,2'), /layout/);
 });
 
+test('importa a planilha corrigida do CPlug e arquiva serviços fora da trilha', () => {
+  const csv = '\uFEFFCódigo;Nome;Valor;Código Categoria;Categoria;NCM;CFOP;CEST;CSOSN;Origem;CST PIS/COFINS;Serviço\r\n'
+    + '10;Brunch Infantil;50,00;8;Brunch;21069090;5102;;102;0;99;Não\r\n'
+    + '485;"Pão de Queijo; Rosbife";45,00;9;Porções;19059090;5102;;102;0;99;Não\r\n'
+    + '25;Água Com Gás;7,00;10;Bebidas;22011000;5405;03.005.00;500;0;04;Não\r\n'
+    + '245;Trilha Adulto;40,00;12;Trilha e Aventura;;;;;;;Sim\r\n'
+    + '230;Tirolesa;60,00;12;Trilha e Aventura;;;;;;;Sim\r\n';
+  const itens = new Map(lerCatalogoCPlug(csv).map(item => [item.codigo, item]));
+  assert.equal(itens.size, 5);
+  assert.equal(itens.get('10').perfil, 'brunch');
+  assert.equal(itens.get('485').descricao, 'Pão de Queijo; Rosbife');
+  assert.equal(itens.get('485').centavos, 4500);
+  assert.equal(itens.get('25').cest, '0300500');
+  assert.equal(itens.get('25').cofins, '04');
+  assert.equal(itens.get('245').perfil, 'trilha');
+  assert.notEqual(itens.get('245').ativo, false);
+  assert.equal(itens.get('230').ativo, false);
+});
+
 test('proxy mantém segredo no servidor, isola empresa e recusa redirecionamento', async () => {
   const originalFetch = global.fetch;
   const oldKey = process.env.NOTAS_DEV_API_KEY, oldEmpresa = process.env.NOTAS_DEV_EMPRESA_ID;

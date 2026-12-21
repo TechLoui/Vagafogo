@@ -18,7 +18,7 @@ export async function catalogoPdv(db = dbFiscal()) {
   const itens = new Map<string, ItemPdv>();
   const originais = importado.get('itens');
   for (const item of (Array.isArray(originais) ? originais as ReferenciaCatalogo[] : [])) {
-    itens.set(item.codigo, { ...item, ativo: true, temFoto: false, versao: 0 });
+    itens.set(item.codigo, { ...item, ativo: item.ativo !== false, temFoto: false, versao: 0 });
   }
   for (const doc of editado.docs) {
     const item = doc.get('item') as ItemPdv;
