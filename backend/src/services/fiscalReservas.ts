@@ -4,7 +4,7 @@ import { digits, FiscalError, montarDocumento, safeId, str, validarEndereco, typ
 import { configFiscal, configRef, dbFiscal, esperaSaldoFiscal, lerConfig, operacaoPublica, operacoesDaReserva, podeCorrigirPresencaReserva,
   podeRetomarSaldoReserva, processarOperacaoFiscal, prontidaoDocumento, SaldoFiscalInsuficiente } from './fiscalWorkflow';
 import { centavosDaReserva, mensagemAsaasAnterior, obterVinculoReserva, pagamentoDaReserva, verificarPagamentoReserva } from './fiscalReservaPagamento';
-import { chaveComposicaoFiscal, idsDaReserva, motivoComposicao, resolverParcelasReserva } from './fiscalReservaComposicao';
+import { chaveComposicaoFiscal, idsDaReserva, itensFiscaisBrunch, motivoComposicao, resolverParcelasReserva } from './fiscalReservaComposicao';
 import { chaveAgendaFiscal, diaDaAgendaFiscal, horarioFiscalReserva, instanteFiscalReserva } from './fiscalReservaAgenda';
 
 const FILA = '_fiscal_reservas';
@@ -72,7 +72,7 @@ async function prepararDocumentos(trabalho: Trabalho, reserva: Record<string, an
       }
       documentos.push(montarDocumento({ ...base, modelo, pagamento, vinculo: vinculo && { ...vinculo, integrado: true },
         endereco, ie: reserva.inscricaoEstadual, ieTipo: reserva.indicadorInscricaoEstadual,
-        itens: [{ perfil: 'brunch', descricao: 'Brunch Gastronômico', quantidade: 1, centavos: parcelas.brunch }] }, config));
+        itens: itensFiscaisBrunch(parcelas).map(item => ({ perfil: 'brunch', descricao: 'Brunch Gastronômico', ...item })) }, config));
     }
   }
   for (const documento of documentos) {
@@ -162,10 +162,11 @@ export async function prepararReserva(id: string, agendaAtual?: string, recupera
     }
     const pago = await verificarPagamentoReserva(id, reserva, job.pagamentoId);
     const chave = chaveComposicaoFiscal(reserva);
-    const composicao = reserva.comboId || reserva.pacoteIds?.length > 1 || reserva.gruposParticipacao?.length > 0
+    const composicao = reserva.comboId || reserva.pacoteIds?.length > 0 || reserva.gruposParticipacao?.length > 0
       ? (await db.collection('_fiscal_reserva_composicoes').doc(id).get()).data() : undefined;
     parcelas = await resolverParcelasReserva(db, reserva, pago.centavos,
-      job.chaveComposicao === chave ? job.parcelas : composicao?.chave === chave ? composicao?.parcelas : undefined);
+      composicao?.chave === chave && composicao.parcelas?.itensBrunch ? composicao.parcelas
+        : job.chaveComposicao === chave ? job.parcelas : composicao?.chave === chave ? composicao?.parcelas : undefined);
     const agendaChave = chaveAgendaFiscal(reserva);
     let hora = horarioFiscalReserva(reserva);
     if (!hora && !parcelas.brunch) {
@@ -187,6 +188,7 @@ export async function prepararReserva(id: string, agendaAtual?: string, recupera
     const config = await configFiscal();
     const trilhaRegistrada = !!job.brunchPendente && !!job.operacoes?.length && !corrigirBrunch;
     const parcelasDaEmissao = semSaldo.length ? {
+      ...parcelas,
       trilha: semSaldo.some(nota => nota.get('modelo') === 'nfse') ? parcelas.trilha : 0,
       brunch: semSaldo.some(nota => ['nfce', 'nfe'].includes(nota.get('modelo'))) ? parcelas.brunch : 0,
     } : parcelas;

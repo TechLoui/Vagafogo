@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { competenciaNfseReserva, prepararReserva, revisarReservaFiscal } = require('../dist/services/fiscalReservas');
-const { perfisFiscaisReserva, ratearComposicao } = require('../dist/services/fiscalReservaComposicao');
+const { perfisFiscaisReserva, ratearComposicao, resolverParcelasReserva } = require('../dist/services/fiscalReservaComposicao');
 const { chaveAgendaFiscal, horarioFiscalReserva, instanteFiscalReserva } = require('../dist/services/fiscalReservaAgenda');
 const { obterVinculoReserva, verificarPagamentoReserva } = require('../dist/services/fiscalReservaPagamento');
 const fiscalWorkflow = require('../dist/services/fiscalWorkflow');
@@ -16,15 +16,32 @@ const precos = {
   combo: { pacoteIds: ['brunch', 'trilha'], precosPorTipo: { adulto: 160, crianca: 70, cortesia: 0 } },
 };
 const grupo = { tipo: 'combo', refId: 'combo', pacoteIds: precos.combo.pacoteIds, participantesPorTipo: { adulto: 1, crianca: 1, cortesia: 1 }, participantes: 3 };
+const itensCombo = [{ quantidade: 1, centavos: 12235 }, { quantidade: 1, centavos: 5133 }];
 test('calcula o combo pelas categorias, inclui a cortesia e concilia o valor pago em centavos', () => {
   assert.deepEqual(perfisFiscaisReserva(['Trilha Ecológica', 'Brunch Gastronômico']), ['trilha', 'brunch']);
   assert.throws(() => perfisFiscaisReserva(['Outro passeio']), /classificação/);
   const pacotes = new Map([['brunch', precos.brunch], ['trilha', precos.trilha]]);
   const combos = new Map([['combo', precos.combo]]);
   const avulso = { tipo: 'pacote', refId: 'trilha', pacoteIds: ['trilha'], participantesPorTipo: { crianca: 1 }, participantes: 1 };
-  assert.deepEqual(ratearComposicao(23000, [grupo], pacotes, combos), { trilha: 5632, brunch: 17368 });
-  assert.deepEqual(ratearComposicao(25000, [grupo, avulso], pacotes, combos), { trilha: 7632, brunch: 17368 });
+  assert.deepEqual(ratearComposicao(23000, [grupo], pacotes, combos), { trilha: 5632, brunch: 17368, itensBrunch: itensCombo });
+  assert.deepEqual(ratearComposicao(25000, [grupo, avulso], pacotes, combos), { trilha: 7632, brunch: 17368, itensBrunch: itensCombo });
   assert.throws(() => ratearComposicao(23001, [grupo], pacotes, combos), /fechar com o total pago/);
+});
+
+test('mantém os valores unitários registrados na compra mesmo se o catálogo mudar', async () => {
+  const parcelas = { trilha: 0, brunch: 26000, itensBrunch: [{ quantidade: 2, centavos: 13000 }] };
+  assert.deepEqual(await resolverParcelasReserva({}, {}, 26000, parcelas), parcelas);
+  await assert.rejects(resolverParcelasReserva({}, {}, 26000, { ...parcelas,
+    itensBrunch: [{ quantidade: 2, centavos: 12000 }] }), /fechar com o total pago/);
+});
+
+test('usa os participantes pagantes de reservas antigas com uma única categoria de preço conhecida', async () => {
+  const antiga = { atividade: 'Brunch Gastronômico', adultos: 2, naoPagante: 1, participantes: 3 };
+  assert.deepEqual(await resolverParcelasReserva({}, antiga, 26000), {
+    trilha: 0, brunch: 26000, itensBrunch: [{ quantidade: 2, centavos: 13000 }],
+  });
+  await assert.rejects(resolverParcelasReserva({}, { ...antiga, adultos: 1, criancas: 1 }, 18500), /fechar com o total pago/);
+  await assert.rejects(resolverParcelasReserva({}, antiga, 26001), /fechar com o total pago/);
 });
 
 test('só aceita pagamento efetivo do mesmo pedido e valor sem estorno', async () => {
@@ -196,7 +213,7 @@ test('reserva paga emite no horário, preserva a nota autorizada e repara só o 
   await Promise.all([prepararReserva(id), prepararReserva(id)]);
   const reprocessada = dados.get(key);
   assert.equal(reprocessada.estado, 'enviada', reprocessada.motivo);
-  assert.deepEqual(reprocessada.parcelas, { trilha: 5632, brunch: 17368 });
+  assert.deepEqual(reprocessada.parcelas, { trilha: 5632, brunch: 17368, itensBrunch: itensCombo });
   assert.equal(disparos.length, 2);
 
   const [trilhaId, brunchId] = disparos;
@@ -268,4 +285,20 @@ test('reserva paga emite no horário, preserva a nota autorizada e repara só o 
   assert.equal(dados.get(brunchRef).doc.payload.pagamentos[0].cartao.autorizacao, 'AUTH-REAL');
   assert.equal(dados.get(key).brunchPendente, undefined);
   assert.deepEqual(dados.get(key).operacoes, [trilhaId, brunchId]);
+  assert.deepEqual(dados.get(brunchRef).doc.payload.itens.map(({ quantidade, valor_unitario }) => ({ quantidade, valor_unitario })), [
+    { quantidade: 1, valor_unitario: '122.35' }, { quantidade: 1, valor_unitario: '51.33' },
+  ]);
+
+  dados.delete(brunchRef);
+  disparos.length = 0;
+  dados.set(key, { pagamentoId: 'pay_exemplo', estado: 'programada', proxima: Date.now() });
+  const antiga = dados.get(`reservas/${id}`);
+  dados.set(`reservas/${id}`, { ...antiga, atividade: 'Brunch Gastronômico', valor: 260, pacoteIds: ['brunch'],
+    gruposParticipacao: [{ tipo: 'pacote', refId: 'brunch', pacoteIds: ['brunch'], participantes: 2, participantesPorTipo: { adulto: 2 } }] });
+  await prepararReserva(id);
+  assert.deepEqual(disparos, [brunchId]);
+  assert.deepEqual(dados.get(brunchRef).doc.payload.itens.map(({ quantidade, valor_unitario, valor_total }) => ({ quantidade, valor_unitario, valor_total })), [
+    { quantidade: 2, valor_unitario: '130.00', valor_total: '260.00' },
+  ]);
+  assert.equal(dados.get(trilhaRef).notaId, 'trilha-ja-autorizada');
 });

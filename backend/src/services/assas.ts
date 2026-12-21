@@ -1062,7 +1062,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
       commercialAttribution,
     });
     provisionalReservationId = reservaId;
-    if (!cobrancaData?.id && (pacoteIdsNormalizados.length > 1 || pacoteIdsDosGrupos.length > 1)) {
+    if (!cobrancaData?.id && (pacoteIdsNormalizados.length || pacoteIdsDosGrupos.length)) {
       const firestore = obterFirestoreAdmin();
       if (firestore) await guardarComposicaoFiscal(firestore, reservaId).catch(() => undefined);
     }
