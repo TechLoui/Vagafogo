@@ -31,10 +31,28 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
   URL.createObjectURL = blob => { exportedBlob = blob; return 'blob:fiscal-fixture'; };
   const calls = []; global.IS_REACT_ACT_ENVIRONMENT = true;
   let vendaCaixa, cscCaixa = false;
+  let vendaPdv;
+  const produtosPdv = [
+    { codigo: '1', descricao: 'Brunch Adulto', perfil: 'brunch', centavos: 13000, ativo: true, versao: 0, temFoto: false },
+    { codigo: '4', descricao: 'Trilha Adulto', perfil: 'trilha', centavos: 4000, ativo: true, versao: 0, temFoto: false },
+  ];
   global.fetch = async (url, options) => {
     calls.push(String(url)); assert.equal(new Headers(options.headers).get('Authorization'), 'Bearer fixture-token');
     const requestUrl = new URL(url);
     const route = requestUrl.pathname.split('/').at(-1);
+    if (requestUrl.pathname.endsWith('/pdv/catalogo')) return Response.json({ itens: produtosPdv });
+    if (requestUrl.pathname.endsWith('/pdv/vendas') && options.method === 'POST') {
+      const body = JSON.parse(options.body);
+      assert.deepEqual(body.itens, [{ codigo: '1', quantidade: 1, versao: 0, centavos: 13000, perfil: 'brunch' },
+        { codigo: '4', quantidade: 1, versao: 0, centavos: 4000, perfil: 'trilha' }]);
+      assert.equal(body.meio, 'dinheiro');
+      assert.equal(body.cliente, undefined);
+      vendaPdv = body.id;
+      return Response.json({ id: body.id });
+    }
+    if (vendaPdv && route === vendaPdv) return Response.json({ id: vendaPdv, centavos: 17000, meio: 'dinheiro', estado: 'pago',
+      referenciaVenda: `PDV-${vendaPdv}`, documentos: [{ id: 'pdv-brunch', modelo: 'nfce', centavos: 13000, estado: 'autorizada' },
+        { id: 'pdv-trilha', modelo: 'nfse', centavos: 4000, estado: 'autorizada' }] });
     if (route === 'resumo') return Response.json({
       serie: [{ data: '2026-12-19', autorizadas: 4, emProcessamento: 1, revisar: 2 }],
       modelos: { nfce: 2, nfse: 2, nfe: 0 }, centavosAutorizados: 12345, parcial: false,
@@ -357,9 +375,25 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     await act(async () => view.update(React.createElement(Fiscal, { expanded: true })));
     const nav = view.root.findByProps({ 'aria-label': 'Seções do painel fiscal' });
     const icons = nav.findAllByType('button').map(item => item.findByType('img').props.src);
-    assert.equal(icons.length, 10);
+    assert.equal(icons.length, 12);
     assert.equal(new Set(icons).size, icons.length, 'Cada aba usa uma arte distinta');
     const avatar = view.root.findByProps({ className: 'fiscal-profile-avatar' }).findByType('img').props.src;
     assert.ok(!icons.includes(avatar), 'O ícone do perfil tem arte própria');
+    await act(async () => button('PDV de balcão').props.onClick());
+    await act(async () => view.root.findByProps({ 'aria-label': 'Adicionar Brunch Adulto' }).props.onClick());
+    await act(async () => view.root.findByProps({ 'aria-label': 'Adicionar Trilha Adulto' }).props.onClick());
+    await act(async () => button('Revisar e pagar').props.onClick());
+    assert.match(text(), /R\$\s*170,00/);
+    assert.match(text(), /CPF ou CNPJ/);
+    await act(async () => view.root.findAllByType('input').filter(i => i.props.name === 'pdv-meio')[1].props.onChange());
+    assert.doesNotMatch(text(), /CPF ou CNPJ/);
+    await act(async () => view.root.findByType('form').props.onSubmit({ preventDefault() {} }));
+    assert.match(text(), /Pagamento confirmado/);
+    assert.match(text(), /NFC-e · Produtos e brunch/);
+    assert.match(text(), /NFS-e · Serviços/);
+    await act(async () => button('Gerenciar produtos').props.onClick());
+    await act(async () => view.root.findByProps({ 'aria-label': 'Editar Brunch Adulto' }).props.onClick());
+    assert.ok(view.root.findAllByType('input').some(i => i.props.type === 'file'));
+    assert.match(text(), /Revenda · NFC-e \/ NF-e/);
   } finally { if (view) await act(async () => view.unmount()); global.fetch = previous; global.IS_REACT_ACT_ENVIRONMENT = previousAct; global.document = previousDocument; URL.createObjectURL = previousBlobUrl; }
 });

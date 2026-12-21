@@ -13,6 +13,7 @@ import apiRouter from "./api";
 import { fiscalRouter } from "./fiscal";
 import { iniciarFilaFiscal } from "../services/fiscalWorkflow";
 import { iniciarFiscalReservas } from "../services/fiscalReservas";
+import { iniciarFilaPdv } from "../services/fiscalPdv";
 import affiliatesRouter, { exigirGestaoLogoAgencia } from "./affiliates";
 import { initializeBackendFirebaseAuth } from "../services/firebase";
 import {
@@ -2183,6 +2184,7 @@ const startServer = async () => {
   iniciarProcessadorConfirmacoesReservaAgente();
   iniciarFilaFiscal();
   iniciarFiscalReservas();
+  iniciarFilaPdv();
   console.log("[whatsapp] Campanhas e automações usam o gateway Baileys já ativo no Agente; Chromium local removido.");
 
   const asaasKey = (process.env.ASAAS_API_KEY ?? "").trim();

@@ -8,6 +8,8 @@ import { confirmarCaixaTeste, consultarCaixaTeste, consultarResumoFiscal, criarP
 import { consultarNotasDev, seriesProducaoNotasDev } from '../services/notasDev';
 import { fiscalDraftRef, listarRascunhos, salvarRascunho, excluirRascunho } from '../services/fiscalDrafts';
 import { listarReservasFiscais, revisarReservaFiscal } from '../services/fiscalReservas';
+import { catalogoPdv, consultarFotoPdv, salvarItemPdv } from '../services/fiscalPdvCatalogo';
+import { consultarVendaPdv, listarVendasPdv, registrarVendaPdv } from '../services/fiscalPdv';
 
 const wrap = (handler: (req: Request, res: Response) => Promise<unknown>) => async (req: Request, res: Response) => {
   try { await handler(req, res); }
@@ -138,6 +140,28 @@ export function montarRotasEmissaoFiscal(router: Router) {
     const atualizadoEm = Date.now();
     await dbFiscal().collection('_fiscal_config').doc('catalogo').set({ itens, atualizadoEm, atualizadoPor: obterIdentidadeFiscal(res).uid });
     res.json({ total: itens.length, atualizadoEm });
+  }));
+  router.get('/pdv/catalogo', wrap(async (_req, res) => {
+    const itens = await catalogoPdv();
+    res.json({ itens: obterIdentidadeFiscal(res).role === 'contador' ? itens.filter(item => item.ativo) : itens });
+  }));
+  router.put('/pdv/catalogo', exigirAdminFiscal, wrap(async (req, res) => {
+    res.json(await salvarItemPdv(req.body || {}));
+  }));
+  router.get('/pdv/foto', wrap(async (req, res) => {
+    const foto = await consultarFotoPdv(str(req.query.codigo, 40), Number(req.query.versao));
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type('jpeg').send(foto);
+  }));
+  router.get('/pdv/vendas', exigirAdminFiscal, wrap(async (_req, res) => {
+    res.json({ vendas: await listarVendasPdv() });
+  }));
+  router.post('/pdv/vendas', exigirAdminFiscal, wrap(async (req, res) => {
+    res.status(202).json(await registrarVendaPdv(req.body || {}, obterIdentidadeFiscal(res).uid));
+  }));
+  router.get('/pdv/vendas/:id', exigirAdminFiscal, wrap(async (req, res) => {
+    res.json(await consultarVendaPdv(validaId(req.params.id), req.query.qr === '1'));
   }));
   router.get('/emissao/emitente', wrap(async (_req, res) => {
     const r = await consultarNotasDev('/emitente');

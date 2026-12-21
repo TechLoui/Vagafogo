@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { FiscalBalcao, FiscalRegras, type CorrecaoFiscal } from './FiscalBalcao';
 import { FiscalAcompanhamento } from './FiscalAcompanhamento';
 import { FiscalCaixaMisto } from './FiscalCaixaMisto';
+import { FiscalPdv } from './FiscalPdv';
+import { FiscalPdvCatalogo } from './FiscalPdvCatalogo';
 import { FiscalReservas } from './FiscalReservas';
 import { FiscalPortalLayout, type FiscalSection } from './FiscalPortalLayout';
 import type { FiscalProfile } from './fiscalProfiles';
@@ -147,6 +149,10 @@ export default function AdminFiscal({ role = 'admin', expanded = false, onSignOu
       {configSections.map(({ id, label, icon }) => <a key={id} href={`#${id}`}><FiscalIcon icon={icon} /> <span>{label}</span></a>)}
     </nav>}
     {section === 'balcao' && <FiscalBalcao key={draft?.id || correcao?.referenciaVenda || 'new'} perfilInicial={saleProfile} draft={draft} correcao={correcao} draftEnabled={expanded} podeEmitirOficial={role !== 'contador'} request={request} regras={() => setSection('configuracao')} acompanhar={(filtro = '') => { setBuscaEmissao(filtro); setSection('acompanhamento'); setReload(value => value + 1); }} saldo={saldo} />}
+    {section === 'balcao' && role !== 'contador' && !draft && !correcao && <button type="button" onClick={() => setSection('pdv')}><FiscalGlyph art="basket" /> Venda com produtos e serviços no PDV</button>}
+    {section === 'pdv' && role !== 'contador' && <FiscalPdv request={request} editarCatalogo={() => setSection('produtos')}
+      acompanhar={referencia => { setBuscaEmissao(referencia); setSection('acompanhamento'); }} />}
+    {section === 'produtos' && role !== 'contador' && <FiscalPdvCatalogo request={request} irAoCaixa={() => setSection('pdv')} />}
     {section === 'caixa' && <FiscalCaixaMisto request={request} acompanhar={filtro => { setBuscaEmissao(filtro); setSection('acompanhamento'); }} />}
     {section === 'acompanhamento' && <FiscalAcompanhamento request={request} buscaInicial={buscaEmissao} />}
     {section === 'reservas' && <FiscalReservas request={request} podeRevisar={role !== 'contador'} refresh={reload} buscaInicial={buscaReserva} />}

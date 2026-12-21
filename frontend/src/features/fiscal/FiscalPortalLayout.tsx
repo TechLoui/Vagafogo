@@ -11,12 +11,16 @@ import coffee from '../../assets/gallery-curated/cafe-a-mesa-640.webp';
 import leaves from '../../assets/gallery-curated/folhas-em-detalhe-640.webp';
 import table from '../../assets/gallery-curated/mesa-junto-a-janela-640.webp';
 import manualTable from '../../assets/gallery-curated/mesa-vista-do-alto-640.webp';
+import checkoutArt from '../../assets/fiscal/acoes/venda.webp';
+import productsArt from '../../assets/fiscal/acoes/catalogo.webp';
 import { fiscalProfiles, type FiscalProfile } from './fiscalProfiles';
 import { accessArt, draftArt, historyArt, issueArt, manualArt, overviewArt, profileArt, registerArt, reservationsArt, settingsArt, trackingArt } from './fiscalArtwork';
 import type { FiscalRole } from './fiscalApi';
 
 const pages = [
   { id: 'resumo', label: 'Visão geral', icon: overviewArt, photo: hero, description: 'Emita notas de balcão e acompanhe a situação fiscal da Vagafogo.' },
+  { id: 'pdv', label: 'PDV de balcão', icon: checkoutArt, photo: counter, description: 'Venda produtos e serviços na mesma compra com Pix ou dinheiro.' },
+  { id: 'produtos', label: 'Produtos e serviços', icon: productsArt, photo: table, description: 'Gerencie fotos, preços e o tipo fiscal de cada item do balcão.' },
   { id: 'balcao', label: 'Emissão manual', icon: issueArt, photo: food, description: 'Prepare a nota em três etapas, dos itens à revisão.' },
   { id: 'caixa', label: 'Caixa misto', icon: registerArt, photo: counter, description: 'Teste entradas e produtos no mesmo carrinho com um pagamento simulado.' },
   { id: 'rascunhos', label: 'Rascunhos', icon: draftArt, photo: windowPhoto, description: 'Retome uma venda salva ou deixe o preparo para outro membro da equipe.' },
@@ -31,9 +35,9 @@ const pages = [
 export type FiscalSection = (typeof pages)[number]['id'];
 
 const menuGroups: { label: string; sections: FiscalSection[] }[] = [
-  { label: 'Operação', sections: ['resumo', 'balcao', 'caixa', 'rascunhos'] },
+  { label: 'Operação', sections: ['resumo', 'pdv', 'balcao', 'caixa', 'rascunhos'] },
   { label: 'Consultas', sections: ['acompanhamento', 'reservas', 'historico'] },
-  { label: 'Gestão e ajuda', sections: ['configuracao', 'acessos', 'ajuda'] },
+  { label: 'Gestão e ajuda', sections: ['produtos', 'configuracao', 'acessos', 'ajuda'] },
 ];
 
 type PortalProps = {
@@ -52,7 +56,8 @@ type PortalProps = {
 
 export function FiscalPortalLayout({ section, children, dashboard, pending, loading, role, expanded, onSection, onRefresh, onNewSale, onSignOut }: PortalProps) {
   const activePage = pages.find(page => page.id === section) ?? pages[0];
-  const visiblePages = pages.filter(page => (page.id !== 'acessos' || (expanded && role !== 'contador')) && (page.id !== 'rascunhos' || expanded));
+  const visiblePages = pages.filter(page => (page.id !== 'acessos' || (expanded && role !== 'contador')) && (page.id !== 'rascunhos' || expanded)
+    && ((page.id !== 'pdv' && page.id !== 'produtos') || role !== 'contador'));
   const main = useRef<HTMLElement>(null);
   const profileMenu = useRef<HTMLDetailsElement>(null);
   const previousSection = useRef(section);

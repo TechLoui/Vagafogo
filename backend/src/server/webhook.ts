@@ -15,6 +15,7 @@ import { normalizarStatusReserva } from "../services/reservaStatus";
 import { revalidateAffiliateWebhook } from "../services/affiliatesReferral";
 import { obterFirestoreAdmin } from "../services/firebaseAdmin";
 import { sinalizarPagamentoFiscal } from "../services/fiscalReservas";
+import { processarPixPdv, referenciaPdvValida } from "../services/fiscalPdv";
 import { timingSafeEqual } from "crypto";
 import { FieldValue as AdminFieldValue } from "firebase-admin/firestore";
 
@@ -398,6 +399,13 @@ async function processTask(task: { payload: WebhookPayload; attempt: number }) {
 export async function processarWebhookPagamento(payload: WebhookPayload) {
   const event = payload?.event;
   let payment = payload?.payment ?? undefined;
+
+  if (referenciaPdvValida(payment?.externalReference)) {
+    if (payment?.id && (shouldProcess(event, payment) || /REFUND|CHARGEBACK|DELETED|CANCEL/i.test(event ?? ''))) {
+      await processarPixPdv(payment.externalReference.slice(4), payment.id);
+    }
+    return;
+  }
 
   if (/REFUND|CHARGEBACK|DELETED|CANCEL/i.test(event ?? "") && payment?.externalReference && payment.id) {
     const reservation = await getDoc(doc(db, "reservas", payment.externalReference));

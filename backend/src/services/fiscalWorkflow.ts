@@ -106,6 +106,23 @@ export function operacoesDaReserva(db: FirebaseFirestore.Firestore, id: string, 
   });
 }
 
+export function enfileirarDocumentosPdv(tx: FirebaseFirestore.Transaction, db: FirebaseFirestore.Firestore, referencia: string,
+  documentos: FiscalDoc[], uid: string) {
+  const agora = Date.now();
+  return documentos.map(doc => {
+    const referenciaVenda = `${referencia}-${doc.modelo.toUpperCase()}`;
+    const ref = db.collection(FILA).doc(operacaoPorVenda(referenciaVenda));
+    tx.create(ref, { doc, modelo: doc.modelo, ambiente: doc.ambiente, centavos: doc.centavos, estado: 'pronto', criadoEm: agora,
+      atualizadoEm: agora, proxima: agora, tentativas: 0, criadoPor: uid, referenciaVenda, submissao: ref.id, versao: hash(doc) });
+    return ref.id;
+  });
+}
+
+export async function operacoesDoPdv(db: FirebaseFirestore.Firestore, ids: string[]) {
+  if (!ids.length) return [];
+  return (await db.getAll(...ids.map(id => db.collection(FILA).doc(id)))).filter(doc => doc.exists).map(operacaoPublica);
+}
+
 export function podeCorrigirPresencaReserva(nota: FirebaseFirestore.DocumentData | undefined, reservaId: string, pagamentoId: string, centavos: number) {
   return nota?.reservaId === reservaId && nota.pagamentoId === pagamentoId && nota.modelo === 'nfce' && nota.centavos === centavos
     && nota.ambiente === 'producao' && ['rejeitada', 'falhou'].includes(nota.estado) && !nota.lease
