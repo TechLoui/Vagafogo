@@ -7,14 +7,13 @@ import type { FiscalRequest } from './FiscalBalcao';
 import { baixarDocumentoFiscal, type FormatoFiscal, type OperacaoFiscal } from './fiscalDocumentos';
 import { erroPdv, jsonPdv, moedaPdv, useCatalogoPdv, type ProdutoPdv } from './FiscalPdvCatalogo';
 import { CatalogoNoCaixa, ItensDaCompra, type LinhaPdv } from './FiscalPdvItens';
-import { cashierArt } from './fiscalArtwork';
 import './fiscalPdv.css';
 
 type VendaPdv = { id: string; referenciaVenda: string; centavos: number; meio: 'pix' | 'dinheiro'; criadoEm: number;
   estado: 'criando_pix' | 'aguardando_pix' | 'pago' | 'encerrado'; motivo?: string; fiscalPendente: boolean;
   documentos: OperacaoFiscal[]; pix?: { imagem: string; codigo: string; expiraEm: string } };
 const etapas = [
-  { label: 'Itens', icon: 'basket', caption: 'Itens e quantidades' },
+  { label: 'Itens', icon: 'sale', caption: 'Itens e quantidades' },
   { label: 'Pagamento', icon: 'payment', caption: 'Cliente e conferência' },
   { label: 'Notas', icon: 'documents', caption: 'Pagamento e documentos' },
 ] as const;
@@ -180,11 +179,11 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
   </dl>;
   return <section className="fiscal-box pdv-caixa" aria-labelledby="pdv-caixa-titulo">
     <header className="pdv-barra">
-      <div className="pdv-barra-titulo"><img className="fiscal-glyph" src={cashierArt} alt="" width="35" height="35" /><h1 id="pdv-caixa-titulo">Caixa</h1></div>
+      <h1 id="pdv-caixa-titulo">Caixa</h1>
       <nav className="pdv-subabas" aria-label="Atalhos do caixa">
-        <button type="button" disabled={ocupado} aria-pressed={aba === 'venda'} onClick={() => { setAba('venda'); setErro(''); }}><FiscalGlyph art="basket" /> Venda atual</button>
-        <button type="button" disabled={ocupado} aria-pressed={aba === 'recentes'} onClick={() => void abrirRecentes()}><FiscalGlyph art="history" /> Vendas recentes</button>
-        <button type="button" disabled={ocupado} onClick={editarCatalogo}><FiscalGlyph art="settings" /> Gerenciar produtos</button>
+        <button type="button" disabled={ocupado} aria-pressed={aba === 'venda'} onClick={() => { setAba('venda'); setErro(''); }}>Venda atual</button>
+        <button type="button" disabled={ocupado} aria-pressed={aba === 'recentes'} onClick={() => void abrirRecentes()}>Vendas recentes</button>
+        <button type="button" disabled={ocupado} onClick={editarCatalogo}>Gerenciar produtos</button>
       </nav>
     </header>
     {aba === 'venda' && <FiscalSteps steps={etapas} current={etapa} label="Etapas da venda de balcão" />}
@@ -200,8 +199,8 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
 
     {aba === 'venda' && etapa === 0 && <div className="pdv-area pdv-area-compra">
       <nav className="pdv-vistas-mobile" aria-label="Visualização da compra">
-        <button type="button" aria-pressed={visaoMovel === 'catalogo'} onClick={() => setVisaoMovel('catalogo')}><FiscalGlyph art="catalog" /> Catálogo</button>
-        <button type="button" aria-pressed={visaoMovel === 'itens'} onClick={() => setVisaoMovel('itens')}><FiscalGlyph art="basket" /> Itens da compra <small>{qtd}</small></button>
+        <button type="button" aria-pressed={visaoMovel === 'catalogo'} onClick={() => setVisaoMovel('catalogo')}>Catálogo</button>
+        <button type="button" aria-pressed={visaoMovel === 'itens'} onClick={() => setVisaoMovel('itens')}>Itens da compra <small>{qtd}</small></button>
       </nav>
       <div className="pdv-posto" data-mobile={visaoMovel}>
         <ItensDaCompra carrinho={carrinho} editar={mudarQuantidade} />
@@ -219,7 +218,7 @@ export function FiscalPdv({ request, editarCatalogo, acompanhar }: { request: Fi
       <h3>{mostrarEndereco ? 'Endereço fiscal' : 'Pagamento e dados fiscais'}</h3>
       {!mostrarEndereco && <>
       <fieldset className="pdv-escolhas"><legend>Forma de pagamento</legend>
-        <label><input type="radio" name="pdv-meio" checked={meio === 'pix'} onChange={() => setMeio('pix')} /><FiscalGlyph art="payment" /> Pix pelo Asaas</label>
+        <label><input type="radio" name="pdv-meio" checked={meio === 'pix'} onChange={() => setMeio('pix')} /> Pix pelo Asaas</label>
         <label><input type="radio" name="pdv-meio" checked={meio === 'dinheiro'} onChange={() => setMeio('dinheiro')} /><FiscalGlyph art="credits" /> Dinheiro</label>
       </fieldset>
       <label className="pdv-check"><input type="checkbox" checked={identificar || exigeEndereco || empresa} disabled={exigeEndereco || empresa}

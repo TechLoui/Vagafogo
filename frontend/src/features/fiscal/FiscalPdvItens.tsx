@@ -5,7 +5,6 @@ import { FotoPdv, iconesPdv, moedaPdv, normalizarBusca, perfisPdv, type ProdutoP
 
 export type LinhaPdv = { item: ProdutoPdv; quantidade: number };
 type EditarQuantidade = (item: ProdutoPdv, delta: number) => void;
-const ALTURA_LINHA = 52;
 type PerfilCatalogo = 'todos' | ProdutoPdv['perfil'];
 const filtrosCatalogo: PerfilCatalogo[] = ['todos', 'balcao', 'brunch', 'trilha'];
 const nomeFiltro = (perfil: PerfilCatalogo) => perfil === 'todos' ? 'Todos os tipos' : perfisPdv[perfil];
@@ -21,7 +20,12 @@ function usePaginacao(total: number, busca = '') {
     const elemento = lista.current;
     if (!elemento || typeof ResizeObserver === 'undefined') return;
     const resize = new ResizeObserver(([entrada]) => {
-      if (entrada.contentRect.height > 0) setLinhas(Math.max(1, Math.floor(entrada.contentRect.height / ALTURA_LINHA)));
+      const altura = entrada.contentRect.height;
+      if (altura <= 0) return;
+      const estilos = getComputedStyle(elemento);
+      const linha = parseFloat(estilos.getPropertyValue('--pdv-altura-linha'));
+      const gap = parseFloat(estilos.getPropertyValue('--pdv-espaco-linhas'));
+      setLinhas(Math.max(1, Math.floor((altura + gap) / (linha + gap))));
     });
     resize.observe(elemento);
     return () => resize.disconnect();
@@ -32,7 +36,7 @@ function usePaginacao(total: number, busca = '') {
 function PaginacaoCaixa({ total, título, página }: { total: number; título: string; página: ReturnType<typeof usePaginacao> }) {
   const { atual, páginas, de, até, setPágina } = página;
   return <div className="pdv-paginacao" aria-label={título}>
-    <span aria-live="polite">{total > 0 ? `${de + 1}–${Math.min(até, total)} de ${total}` : '0 itens'}</span>
+    <span aria-live="polite">{total > 0 ? `${de + 1}–${Math.min(até, total)} de ${total} ${total === 1 ? 'item' : 'itens'}` : '0 itens'}</span>
     <div>
       <button type="button" aria-label={`Página anterior de ${título}`} disabled={atual === 0} onClick={() => setPágina(atual - 1)}><FiscalGlyph art="back" /></button>
       <button type="button" aria-label={`Próxima página de ${título}`} disabled={atual + 1 >= páginas} onClick={() => setPágina(atual + 1)}><FiscalGlyph art="forward" /></button>
@@ -41,13 +45,15 @@ function PaginacaoCaixa({ total, título, página }: { total: number; título: s
 }
 
 function QuantidadeCaixa({ item, quantidade, podeAdicionar, editar, compra = false }: {
-  item: ProdutoPdv; quantidade: number; podeAdicionar: boolean; editar: EditarQuantidade; compra?: boolean;
+  item?: ProdutoPdv; quantidade: number; podeAdicionar: boolean; editar: EditarQuantidade; compra?: boolean;
 }) {
-  return <div className="pdv-quantidade">
-    <button type="button" disabled={!quantidade} aria-label={`${compra ? 'Diminuir' : 'Retirar'} ${item.descricao}`} onClick={() => editar(item, -1)}>−</button>
-    <span aria-label={`Quantidade de ${item.descricao}`}>{quantidade}</span>
-    <button type="button" disabled={!podeAdicionar || quantidade >= 9999} aria-label={`${compra ? 'Aumentar' : 'Adicionar'} ${item.descricao}`}
-      onClick={() => editar(item, 1)}>+</button>
+  const descricao = item?.descricao ?? 'Brunch';
+  return <div className="pdv-quantidade" data-tem-itens={quantidade > 0}>
+    <button type="button" disabled={!item || !quantidade} aria-label={`${compra ? 'Diminuir' : 'Retirar'} ${descricao}`}
+      onClick={() => { if (item) editar(item, -1); }}>−</button>
+    <span aria-label={`Quantidade de ${descricao}`}>{quantidade}</span>
+    <button type="button" disabled={!item || !podeAdicionar || quantidade >= 9999} aria-label={`${compra ? 'Aumentar' : 'Adicionar'} ${descricao}`}
+      onClick={() => { if (item) editar(item, 1); }}>+</button>
   </div>;
 }
 
@@ -56,23 +62,26 @@ function BrunchNoCatalogo({ categorias, quantidades, podeAdicionar, editar, requ
 }) {
   const [codigo, setCodigo] = useState('');
   const selecionado = categorias.find(item => item.codigo === codigo);
-  return <li className="pdv-linha-catalogo pdv-linha-brunch">
+  const quantidade = selecionado ? quantidades.get(selecionado.codigo) ?? 0 : 0;
+  return <li className="pdv-linha-catalogo pdv-linha-brunch" data-na-compra={quantidade > 0}>
     <FotoPdv item={categorias[0]} request={request} />
     <div className="pdv-linha-descricao"><strong>Brunch</strong>
-      <select aria-label="Escolher categoria do brunch" value={selecionado?.codigo ?? ''} onChange={event => {
-        const categoria = categorias.find(item => item.codigo === event.target.value);
-        if (!categoria) { setCodigo(''); return; }
-        setCodigo(categoria.codigo);
-        if (podeAdicionar(categoria)) editar(categoria, 1);
-      }}>
-        <option value="">Escolher categoria</option>
-        {categorias.map(item => <option value={item.codigo} key={item.codigo} disabled={!podeAdicionar(item) && item.codigo !== codigo}>
-          {item.descricao.replace(/^brunch\s*/i, '') || item.descricao} · {moedaPdv(item.centavos)}
-        </option>)}
-      </select>
+      <div className="pdv-brunch-escolha">
+        <select aria-label="Escolher categoria do brunch" value={selecionado?.codigo ?? ''} onChange={event => {
+          const categoria = categorias.find(item => item.codigo === event.target.value);
+          if (!categoria) { setCodigo(''); return; }
+          setCodigo(categoria.codigo);
+          if (podeAdicionar(categoria)) editar(categoria, 1);
+        }}>
+          <option value="">Escolher categoria</option>
+          {categorias.map(item => <option value={item.codigo} key={item.codigo} disabled={!podeAdicionar(item) && item.codigo !== codigo}>
+            {item.descricao.replace(/^brunch\s*/i, '') || item.descricao} · {moedaPdv(item.centavos)}
+          </option>)}
+        </select>
+        <FiscalGlyph art="expand" />
+      </div>
     </div>
-    {selecionado && <QuantidadeCaixa item={selecionado} quantidade={quantidades.get(selecionado.codigo) ?? 0}
-      podeAdicionar={podeAdicionar(selecionado)} editar={editar} />}
+    <QuantidadeCaixa item={selecionado} quantidade={quantidade} podeAdicionar={!!selecionado && podeAdicionar(selecionado)} editar={editar} />
   </li>;
 }
 
@@ -87,12 +96,12 @@ function FiltroCatalogo({ perfil, alterar }: { perfil: PerfilCatalogo; alterar: 
     if (!event.currentTarget.contains(event.relatedTarget) && menu.current) menu.current.open = false;
   }} onKeyDown={event => { if (event.key === 'Escape' && menu.current?.open) fechar(); }}>
     <summary ref={gatilho} aria-label={`Filtrar catálogo por tipo, ${nomeFiltro(perfil)}`}>
-      {perfil === 'todos' ? <FiscalGlyph art="filter" /> : <img src={iconesPdv[perfil]} alt="" />}
+      <FiscalGlyph art="filter" />
       <span>{nomeFiltro(perfil)}</span><FiscalGlyph art="expand" />
     </summary>
     <div className="pdv-filtro-opcoes" aria-label="Tipos de item">{filtrosCatalogo.map(opcao => <button type="button" key={opcao}
       aria-label={`Filtrar: ${nomeFiltro(opcao)}`} aria-pressed={opcao === perfil} onClick={() => { alterar(opcao); fechar(); }}>
-      {opcao === 'todos' ? <FiscalGlyph art="filter" /> : <img src={iconesPdv[opcao]} alt="" />}
+      {opcao !== 'todos' && <img src={iconesPdv[opcao]} alt="" />}
       {nomeFiltro(opcao)}
     </button>)}</div>
   </details>;
@@ -117,8 +126,10 @@ export function CatalogoNoCaixa({ produtos, carrinho, carregando, erro, atualiza
   return <aside className="pdv-bandeja pdv-vitrine" aria-labelledby="pdv-catalogo-titulo">
     <div className="pdv-catalogo-barra">
       <h4 id="pdv-catalogo-titulo"><FiscalGlyph art="catalog" /> Catálogo</h4>
-      <div className="pdv-filtros pdv-filtros-caixa">
-        <input type="search" aria-label="Buscar item" placeholder="Nome ou código" value={busca} onChange={event => setBusca(event.target.value)} />
+      <div className="pdv-filtros-caixa">
+        <label className="pdv-busca-caixa"><FiscalGlyph art="search" />
+          <input type="search" aria-label="Buscar item" placeholder="Nome ou código" value={busca} onChange={event => setBusca(event.target.value)} />
+        </label>
         <FiltroCatalogo perfil={perfil} alterar={setPerfil} />
       </div>
     </div>
@@ -126,12 +137,18 @@ export function CatalogoNoCaixa({ produtos, carrinho, carregando, erro, atualiza
       {carregando && <p role="status">Carregando itens…</p>}
       {erro && <p role="alert">{erro} <button type="button" onClick={atualizar}>Atualizar</button></p>}
       {!carregando && !erro && !linhas.length && <p>Nenhum item encontrado.</p>}
-      <ul className="pdv-lista-caixa">{linhas.slice(página.de, página.até).map(item => item ? <li key={item.codigo} className="pdv-linha-catalogo">
-        <FotoPdv item={item} request={request} />
-        <div className="pdv-linha-descricao"><strong title={item.descricao}>{item.descricao}</strong>
-          <small>{item.centavos ? moedaPdv(item.centavos) : 'Definir preço'}</small></div>
-        <QuantidadeCaixa item={item} quantidade={quantidades.get(item.codigo) ?? 0} podeAdicionar={podeAdicionar(item)} editar={editar} />
-      </li> : <BrunchNoCatalogo key="brunch" categorias={brunch} quantidades={quantidades} podeAdicionar={podeAdicionar} editar={editar} request={request} />)}</ul>
+      <ul className="pdv-lista-caixa">{linhas.slice(página.de, página.até).map(item => {
+        if (!item) return <BrunchNoCatalogo key="brunch" categorias={brunch} quantidades={quantidades} podeAdicionar={podeAdicionar} editar={editar} request={request} />;
+        const quantidade = quantidades.get(item.codigo) ?? 0;
+        return <li key={item.codigo} className="pdv-linha-catalogo" data-na-compra={quantidade > 0}>
+          <FotoPdv item={item} request={request} />
+          <div className="pdv-linha-descricao"><strong title={item.descricao}>{item.descricao}</strong>
+            <div className="pdv-item-detalhes"><small>{item.centavos ? moedaPdv(item.centavos) : 'Definir preço'}</small>
+              <span title={`Código ${item.codigo}`}>{item.codigo}</span></div>
+          </div>
+          <QuantidadeCaixa item={item} quantidade={quantidade} podeAdicionar={podeAdicionar(item)} editar={editar} />
+        </li>;
+      })}</ul>
     </div>
     <PaginacaoCaixa total={linhas.length} título="catálogo" página={página} />
   </aside>;
@@ -143,7 +160,7 @@ export function ItensDaCompra({ carrinho, editar }: { carrinho: LinhaPdv[]; edit
   return <section className="pdv-bandeja pdv-carrinho" aria-labelledby="pdv-itens-titulo">
     <h4 id="pdv-itens-titulo"><FiscalGlyph art="basket" /> Itens da compra <small aria-live="polite">{quantidade}</small></h4>
     <div className="pdv-pagina-itens" ref={página.lista}>
-      {carrinho.length === 0 ? <div className="pdv-compra-vazia"><FiscalGlyph art="basket" /><p>Adicione os itens pelo catálogo.</p></div>
+      {carrinho.length === 0 ? <div className="pdv-compra-vazia"><p>Adicione os itens pelo catálogo.</p></div>
         : <ul className="pdv-lista-caixa">{carrinho.slice(página.de, página.até).map(({ item, quantidade }) => <li key={item.codigo} className="pdv-linha-compra">
           <div className="pdv-linha-descricao"><strong title={item.descricao}>{item.descricao}</strong><small>{moedaPdv(item.centavos)} por unidade</small></div>
           <QuantidadeCaixa item={item} quantidade={quantidade} podeAdicionar={true} editar={editar} compra />

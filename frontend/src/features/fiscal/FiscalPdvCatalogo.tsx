@@ -46,8 +46,10 @@ export function FotoPdv({ item, request, previa }: { item: ProdutoPdv; request: 
     return () => { controller.abort(); if (arquivo) URL.revokeObjectURL(arquivo); };
   }, [item.codigo, item.temFoto, item.versao, request, previa]);
   const foto = previa === undefined ? url : previa;
+  const palavras = item.descricao.trim().split(/\s+/);
+  const iniciais = palavras.length > 1 ? palavras.slice(0, 2).map(palavra => palavra[0]).join('') : palavras[0].slice(0, 2);
   return <span className="pdv-foto" data-perfil={item.perfil} aria-hidden="true">
-    {foto ? <img src={foto} alt="" loading="lazy" decoding="async" /> : <img src={iconesPdv[item.perfil]} className="pdv-foto-icone" alt="" />}
+    {foto ? <img src={foto} alt="" loading="lazy" decoding="async" /> : <span className="pdv-foto-iniciais">{iniciais || '—'}</span>}
   </span>;
 }
 

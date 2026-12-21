@@ -8,9 +8,7 @@
 .pdv-caixa .fiscal-wizard-steps .fiscal-step-art img { max-width: 22px; max-height: 22px; }
 .pdv-etapa-acessivel { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pdv-barra { display: flex; justify-content: space-between; align-items: center; gap: .6rem; flex-wrap: wrap; }
-.pdv-barra-titulo { display: flex; align-items: center; gap: .55rem; }
-.pdv-barra-titulo > .fiscal-glyph { width: 35px; height: 35px; padding: .16rem; background: #ebeee0; border-radius: .7rem; object-fit: contain; }
-.fiscal.fiscal-portal .pdv-barra-titulo h1 { margin: 0; color: #233a2c; font-size: clamp(1.35rem, 2.4vw, 1.85rem); line-height: 1.12; }
+.fiscal.fiscal-portal .pdv-barra h1 { margin: 0; color: #233a2c; font-size: clamp(1.35rem, 2.4vw, 1.85rem); line-height: 1.12; }
 .pdv-subabas, .pdv-vistas-mobile { display: flex; flex-wrap: wrap; gap: .32rem; }
 .fiscal .pdv-subabas button, .fiscal .pdv-vistas-mobile button { padding: .32rem .65rem; min-height: 34px; font-size: .81rem; }
 .fiscal .pdv-subabas button[aria-pressed="true"], .fiscal .pdv-vistas-mobile button[aria-pressed="true"] { background: #e8efe0; border-color: #9dab91; color: #234836; }
@@ -18,27 +16,35 @@
 .pdv-vistas-mobile small { background: #e7ecde; border-radius: .65rem; padding: .06rem .35rem; }
 .pdv-area { display: flex; flex-direction: column; gap: .6rem; flex: 1; min-height: 0; }
 .pdv-posto, .pdv-revisao-grade { display: grid; grid-template-columns: minmax(0, 1.43fr) minmax(295px, 1fr); gap: .8rem; flex: 1; min-height: 0; }
+.pdv-posto { grid-template-columns: minmax(0, 1.08fr) minmax(295px, 1fr); }
 .pdv-posto > *, .pdv-revisao-grade > *, .pdv-grade > li, .pdv-campos > *, .pdv-editor-layout > * { min-width: 0; }
 .pdv-bandeja { display: flex; flex-direction: column; gap: .5rem; min-height: 0; padding: .75rem; border: 1px solid #d8ded0; border-radius: .85rem; background: #f9faf4; }
 .pdv-bandeja h4 { display: flex; align-items: center; min-height: 26px; gap: .45rem; margin: 0; font-size: 1.02rem; font-weight: 730; }
 .pdv-bandeja h4 .fiscal-glyph { width: 1.4rem; height: 1.4rem; }
 .pdv-bandeja h4 small { margin-left: auto; padding: .2rem .55rem; border-radius: 1rem; background: #e6eddd; color: #32543e; }
-.pdv-vitrine { background: #f7f4e9; border-color: #e1dbca; }
-.pdv-catalogo-barra { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .45rem; }
+.pdv-vitrine { background: #f8f7ef; border-color: #dedfce; }
+.pdv-catalogo-barra { display: grid; gap: .5rem; }
+.pdv-catalogo-barra h4 .fiscal-glyph { width: 1.6rem; height: 1.6rem; padding: 3px; border-radius: 7px; background: #eee9d7; }
 .pdv-filtros { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, .42fr); gap: .7rem; margin: .65rem 0 .9rem; }
 .pdv-filtros label > img { width: 1rem; height: 1rem; vertical-align: middle; margin-inline-end: .25rem; }
 .pdv-filtros input, .pdv-filtros select, .pdv-campos input, .pdv-campos select, .pdv-qr input { width: 100%; min-width: 0; }
-.pdv-filtros-caixa { grid-template-columns: minmax(0, 1fr) minmax(92px, .7fr); margin: 0; gap: .4rem; }
-.fiscal .pdv-filtros-caixa :is(input,select) { margin: 0; font-size: .84rem; min-height: 38px; padding: .32rem .55rem; }
+.pdv-filtros-caixa { display: grid; grid-template-columns: minmax(0, 1fr) minmax(113px, .48fr); gap: .5rem; }
+.fiscal .pdv-filtros-caixa :is(.pdv-busca-caixa, summary) { display: flex; align-items: center; gap: .42rem; height: 42px; min-width: 0; padding: 0 .55rem; background: #fffef9; border: 1px solid #d5dacb; border-radius: .65rem; }
+.pdv-busca-caixa > .fiscal-glyph { flex: none; width: 18px; height: 18px; object-fit: contain; }
+.fiscal .pdv-busca-caixa input { flex: 1; width: 100%; min-height: 0; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font: inherit; font-size: .86rem; }
+.fiscal .pdv-busca-caixa input::placeholder { color: #59685c; opacity: 1; }
+.fiscal .pdv-busca-caixa input:focus { outline: 0; box-shadow: none; }
+.fiscal .pdv-busca-caixa:focus-within, .pdv-filtro-categorias summary:focus-visible { outline: 2px solid #357a59; outline-offset: 1px; }
 .fiscal .pdv-filtro-categorias { position: relative; padding: 0; border: 0; min-width: 0; }
-.fiscal .pdv-filtro-categorias summary { display: flex; align-items: center; gap: .25rem; min-height: 38px; min-width: 0; padding: .25rem .38rem; background: var(--f-surface, #fffdf7); border: 1px solid #d8dcca; border-radius: .6rem; font-size: .76rem; font-weight: 650; list-style: none; cursor: pointer; }
+.fiscal .pdv-filtro-categorias summary { font-size: .81rem; font-weight: 650; list-style: none; cursor: pointer; }
 .pdv-filtro-categorias summary::-webkit-details-marker { display: none; }
 .pdv-filtro-categorias summary > span:not(.fiscal-glyph) { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pdv-filtro-categorias :is(img,.fiscal-glyph) { flex: none; width: 19px; height: 19px; object-fit: contain; }
 .pdv-filtro-categorias summary > .fiscal-glyph:last-child { width: 11px; height: 11px; transition: transform .2s ease; }
 .pdv-filtro-categorias[open] summary > .fiscal-glyph:last-child { transform: rotate(180deg); }
-.pdv-filtro-opcoes { position: absolute; z-index: 3; top: calc(100% + 4px); right: 0; min-width: 133px; width: max-content; padding: 4px; border: 1px solid #d8dcca; border-radius: .65rem; background: #fffdf7; box-shadow: 0 8px 18px #25312720; }
-.fiscal .pdv-filtro-opcoes > button { width: 100%; justify-content: flex-start; min-height: 33px; padding: 4px 6px; border: 0; font-size: .79rem; text-align: left; }
+.pdv-filtro-opcoes { position: absolute; z-index: 3; top: calc(100% + 5px); right: 0; min-width: max(100%, 144px); padding: 4px; border: 1px solid #d8dcca; border-radius: .65rem; background: #fffdf7; box-shadow: 0 8px 18px #25312720; }
+.fiscal .pdv-filtro-opcoes > button { display: flex; width: 100%; justify-content: flex-start; min-height: 36px; padding: 5px 8px; border: 0; font-size: .81rem; text-align: left; }
+.fiscal .pdv-filtro-opcoes > button:first-child { padding-left: 35px; }
 .fiscal .pdv-filtro-opcoes > button[aria-pressed="true"] { background: #e8efe0; color: #224b35; }
 .pdv-filtro-categorias[open] .pdv-filtro-opcoes { animation: pdv-filtro-in .17s ease both; }
 @keyframes pdv-filtro-in { from { opacity: 0; transform: translateY(-4px); } }
@@ -46,29 +52,37 @@
   .pdv-filtro-categorias[open] .pdv-filtro-opcoes { animation: none; }
   .pdv-filtro-categorias summary > .fiscal-glyph:last-child { transition: none; }
 }
-.pdv-pagina-itens { position: relative; height: clamp(180px, 43vh, 520px); min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.pdv-pagina-itens { --pdv-altura-linha: 60px; --pdv-espaco-linhas: 5px; position: relative; height: clamp(180px, 43vh, 520px); min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .pdv-pagina-itens > p { color: #536354; margin: .55rem .1rem; }
-.fiscal .pdv-lista-caixa { margin: 0; padding: 0; list-style: none; }
-.fiscal .pdv-lista-caixa > li { display: grid; align-items: center; gap: .5rem; height: 52px; padding: .2rem .35rem; border-bottom: 1px solid #dce2d5; }
-.pdv-linha-catalogo { grid-template-columns: 39px minmax(0, 1fr) auto; }
-.pdv-linha-catalogo .pdv-foto { aspect-ratio: 1; border-radius: .45rem; }
-.pdv-linha-catalogo .pdv-foto > img[aria-hidden="true"] { width: 23px; height: 23px; }
+.fiscal .pdv-lista-caixa { display: grid; gap: var(--pdv-espaco-linhas); margin: 0; padding: 0; list-style: none; }
+.fiscal .pdv-lista-caixa > li { display: grid; align-items: center; gap: .55rem; height: var(--pdv-altura-linha); padding: 5px .5rem; border: 1px solid #e3e4d8; border-radius: .65rem; background: #fffef9; }
+.fiscal .pdv-lista-caixa > li[data-na-compra="true"] { border-color: #a7bda4; background: #f0f5eb; }
+.pdv-linha-catalogo { grid-template-columns: 40px minmax(0, 1fr) auto; }
+.pdv-linha-catalogo .pdv-foto { aspect-ratio: 1; border: 1px solid #20372212; border-radius: .52rem; }
 .pdv-linha-compra { grid-template-columns: minmax(0, 1fr) auto minmax(76px, auto); }
-.pdv-linha-descricao, .pdv-linha-descricao > * { min-width: 0; }
+.pdv-linha-descricao { display: grid; gap: 3px; min-width: 0; line-height: 1.15; }
+.pdv-linha-descricao > * { min-width: 0; }
 .pdv-linha-descricao > :is(strong,small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fiscal .pdv-lista-caixa .pdv-linha-descricao strong { font-size: .91rem; }
 .pdv-linha-descricao small { font-size: .77rem; color: #526151; }
-.fiscal .pdv-linha-brunch select { width: 100%; margin: 0; min-height: 25px; padding: .12rem .25rem; font-size: .78rem; }
+.pdv-item-detalhes { display: flex; align-items: center; gap: .42rem; overflow: hidden; white-space: nowrap; }
+.pdv-item-detalhes > small { font-weight: 680; color: #31513a; font-variant-numeric: tabular-nums; }
+.pdv-item-detalhes > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-left: .42rem; border-left: 1px solid #d8dfd1; color: #5c6a5f; font-size: .7rem; }
+.pdv-brunch-escolha { position: relative; }
+.fiscal .pdv-brunch-escolha select { display: block; appearance: none; width: 100%; height: 27px; min-height: 0; margin: 0; padding: 0 1.35rem 0 .42rem; border: 1px solid #cbd7c8; border-radius: .42rem; background: #f6f8f0; font-size: .77rem; line-height: 1.1; text-overflow: ellipsis; }
+.pdv-brunch-escolha > .fiscal-glyph { position: absolute; top: 50%; right: .35rem; width: 13px; height: 13px; transform: translateY(-50%); pointer-events: none; }
 .pdv-linha-subtotal { text-align: right; white-space: nowrap; }
-.pdv-quantidade { display: grid; grid-template-columns: 37px minmax(18px, auto) 37px; align-items: center; justify-items: center; gap: .2rem; }
-.fiscal .pdv-quantidade button { min-width: 37px; min-height: 36px; padding: 0; font-size: 1.1rem; font-weight: 700; border-radius: .5rem; }
-.fiscal .pdv-quantidade button:last-child:not(:disabled) { background: #e9efe1; border-color: #cbd9c4; color: #28523b; }
-.pdv-quantidade span { color: #375143; font-weight: 650; font-variant-numeric: tabular-nums; }
+.pdv-quantidade { display: grid; grid-template-columns: 34px 30px 34px; align-items: center; border: 1px solid #d7dfd0; border-radius: .56rem; background: #f5f7ef; }
+.fiscal .pdv-quantidade button { display: grid; place-items: center; width: 100%; height: 34px; min-height: 0; padding: 0; border: 0; border-radius: .48rem; background: transparent; font-size: 1.12rem; font-weight: 700; line-height: 1; }
+.fiscal .pdv-quantidade button:not(:disabled):hover { background: #e1ebda; }
+.fiscal .pdv-quantidade button:last-child:not(:disabled) { background: #e7efe0; color: #20472f; }
+.fiscal .pdv-quantidade[data-tem-itens="true"] button:last-child:not(:disabled) { background: #365c42; color: #fff; }
+.fiscal .pdv-quantidade button:focus-visible { outline-offset: -2px; }
+.pdv-quantidade span { text-align: center; color: #375143; font-size: .79rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .pdv-paginacao, .pdv-paginacao > div { display: flex; align-items: center; gap: .35rem; }
-.pdv-paginacao { min-height: 36px; justify-content: space-between; padding-top: .15rem; color: #536354; font-size: .79rem; }
-.fiscal .pdv-paginacao button { min-height: 34px; width: 37px; padding: 0; }
+.pdv-paginacao { min-height: 40px; justify-content: space-between; padding-top: .35rem; border-top: 1px solid #dfe3d6; color: #526353; font-size: .79rem; font-weight: 620; font-variant-numeric: tabular-nums; }
+.fiscal .pdv-paginacao button { display: grid; place-items: center; min-height: 34px; width: 37px; padding: 0; border-radius: .55rem; background: #fffef9; }
 .pdv-compra-vazia { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .45rem; height: 100%; text-align: center; color: #526251; }
-.pdv-compra-vazia .fiscal-glyph { width: 38px; height: 38px; }
 .pdv-rodape { display: flex; flex: none; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: .45rem .7rem; border: 1px solid #d8ded0; border-radius: .75rem; background: #f0f4e9; padding: .42rem .65rem; }
 .pdv-rodape-total { display: grid; gap: .03rem; margin-right: auto; color: #33513d; }
 .pdv-rodape-total > span { font-size: .77rem; }
@@ -89,8 +103,7 @@
 .pdv-foto { position: relative; display: grid; place-items: center; width: 100%; min-width: 0; max-width: 100%; background: #eceee1; overflow: hidden; aspect-ratio: 16 / 9; flex: none; }
 .pdv-foto img { display: block; height: 100%; width: 100%; object-fit: cover; }
 .pdv-foto > img:not([aria-hidden="true"]) { position: absolute; inset: 0; }
-.pdv-foto > img[aria-hidden="true"] { width: 2.7rem; height: 2.7rem; object-fit: contain; }
-.pdv-foto > img.pdv-foto-icone { position: static; width: 82%; height: 82%; object-fit: contain; }
+.pdv-foto-iniciais { color: #3f5543; font-size: .79rem; font-weight: 750; letter-spacing: .035em; text-transform: uppercase; }
 .pdv-foto[data-perfil="trilha"] { background: #dbe6d5; }
 .pdv-foto[data-perfil="brunch"] { background: #eee2c9; }
 .pdv-grade-gestao small { font-size: .76rem; font-weight: 600; color: #536354; }
@@ -124,39 +137,36 @@
 .pdv-grade-gestao li > div { display: grid; gap: .3rem; line-height: 1.18; overflow-wrap: anywhere; }
 .pdv-grade-gestao .pdv-foto { border-radius: .45rem; aspect-ratio: 1; }
 .fiscal.fiscal-portal[data-caixa-viewport="true"] :is(.fiscal-menu-toggle,.fiscal-page-footer) { display: none; }
-.fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-layout { position: relative; grid-template-columns: minmax(0, 1fr); width: min(100% - 24px, 1260px); padding-block: 8px 12px; }
-.fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-header-inner { width: min(100% - 24px, 1260px); min-height: 49px; }
-.fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-header { padding-block: 7px 3px; }
-@media (min-width: 1160px) {
-  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-layout { grid-template-columns: 184px minmax(0, 1fr); gap: 12px; }
-  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-menu { align-self: start; top: 67px; }
-  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-nav { max-height: calc(100dvh - 129px); }
-}
-@media (max-width: 1159px) {
+.fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-layout { position: relative; padding-bottom: 10px; }
+@media (max-width: 959px) {
+  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-layout { grid-template-columns: minmax(0, 1fr); width: calc(100% - 24px); gap: 6px; }
+  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-header-inner { min-height: 46px; }
+  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-header { padding-block: 6px 0; }
   .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-caixa-menu-trigger { display: inline-flex; padding: .3rem .48rem; min-height: 32px; font-size: .76rem; }
   .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-caixa-menu-trigger > .fiscal-glyph { width: 13px; height: 13px; }
-  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-menu { display: none; position: absolute; z-index: 6; top: 8px; left: 0; width: min(230px, 82vw); }
+  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-menu { display: none; position: absolute; z-index: 6; grid-row: 2; grid-column: 1; top: 0; left: 0; width: min(230px, 82vw); }
   .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-menu[data-aberto="true"] { display: block; }
   .fiscal.fiscal-portal[data-caixa-viewport="true"] :is(.fiscal-portal-nav,.fiscal-submenu) { grid-template-columns: minmax(0, 1fr); }
-  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-nav { max-height: calc(100dvh - 124px); overflow: auto; }
+  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-nav { max-height: calc(100dvh - 76px); overflow: auto; }
 }
 @media (min-height: 560px) {
-  .fiscal.fiscal-portal[data-caixa-viewport="true"] { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; min-height: 0; overflow: hidden; }
-  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-layout { grid-template-rows: minmax(0, 1fr); align-items: stretch; min-height: 0; }
+  .fiscal.fiscal-portal[data-caixa-viewport="true"] { height: 100dvh; min-height: 0; overflow: hidden; }
+  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-layout { grid-template-rows: minmax(0, 1fr); align-items: stretch; height: 100%; }
   .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-main { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
   .fiscal.fiscal-portal[data-caixa-viewport="true"] .pdv-caixa { flex: 1; min-height: 0; padding: clamp(8px, 1.5vh, 17px); }
   .fiscal.fiscal-portal[data-caixa-viewport="true"] .pdv-pagina-itens { height: auto; flex: 1; }
   .fiscal.fiscal-portal[data-caixa-viewport="true"] :is(.pdv-dados-pagamento, .pdv-retorno-corpo) { flex: 1; overflow: auto; overscroll-behavior: contain; }
 }
+@media (max-width: 959px) and (min-height: 560px) {
+  .fiscal.fiscal-portal[data-caixa-viewport="true"] .fiscal-portal-layout { grid-template-rows: auto minmax(0, 1fr); }
+}
 @media (max-width: 700px) {
   .pdv-posto, .pdv-revisao-grade { grid-template-columns: minmax(0, 1fr); }
   .pdv-revisao-grade { grid-template-rows: minmax(0, 1fr) auto; gap: .45rem; }
   .pdv-vistas-mobile { display: flex; }
-  .pdv-catalogo-barra { grid-template-columns: minmax(0, 1fr); }
   .pdv-catalogo-barra h4 { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .pdv-posto[data-mobile="catalogo"] > .pdv-carrinho, .pdv-posto[data-mobile="itens"] > .pdv-vitrine { display: none; }
   .pdv-caixa .pdv-barra { gap: .38rem; }
-  .pdv-caixa .pdv-barra-titulo > .fiscal-glyph { height: 27px; width: 27px; }
   .fiscal.fiscal-portal .pdv-caixa .fiscal-wizard-steps li { flex-direction: row; gap: .3rem; padding-inline: .25rem; }
   .fiscal .pdv-resumo > h4, .pdv-resumo[data-aberto="false"] > div { display: none; }
   .fiscal .pdv-resumo-toggle { display: inline-flex; width: 100%; justify-content: flex-start; min-height: 34px; padding: .2rem .35rem; border: 0; background: transparent; }
@@ -173,15 +183,17 @@
   .pdv-acoes > button { flex: 1 1 100%; }
   .fiscal .pdv-subabas { flex: 1 1 100%; }
   .fiscal .pdv-subabas button { font-size: .73rem; padding-inline: .34rem; }
-  .fiscal .pdv-subabas .fiscal-glyph { width: 15px; height: 15px; }
   .pdv-bandeja { padding: .5rem; }
-  .fiscal .pdv-lista-caixa > li { gap: .28rem; padding-inline: .15rem; }
-  .pdv-linha-catalogo { grid-template-columns: 33px minmax(0, 1fr) auto; }
-  .pdv-quantidade { grid-template-columns: 30px minmax(14px, auto) 30px; gap: .14rem; }
-  .fiscal .pdv-quantidade button { min-width: 30px; }
+  .fiscal .pdv-lista-caixa > li { gap: .36rem; padding-inline: .35rem; }
+  .pdv-linha-catalogo { grid-template-columns: 35px minmax(0, 1fr) auto; }
+  .pdv-quantidade { grid-template-columns: 31px 30px 31px; }
+  .fiscal .pdv-quantidade button { height: 36px; }
   .pdv-linha-compra { grid-template-columns: minmax(0, 1fr) auto minmax(60px, auto); }
   .pdv-rodape { gap: .35rem; padding: .4rem; }
   .pdv-rodape-acao { width: 100%; }
   .pdv-rodape-acao > button { width: 100%; }
   .fiscal .pdv-rodape-retorno > button { flex: auto; }
+}
+@media (max-width: 390px) {
+  .fiscal-portal[data-caixa-viewport] .fiscal-portal-brand span { display: none; }
 }
