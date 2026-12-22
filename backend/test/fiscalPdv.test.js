@@ -40,12 +40,14 @@ function bancoFixture(data) {
   let fila = Promise.resolve();
   return {
     collection(nome) {
-      return { doc(id) { const ref = { id, path: `${nome}/${id}` }; return { ...ref, get: async () => snapshot(ref) }; },
+      return { doc(id) { const ref = { id, path: `${nome}/${id}` }; return { ...ref, get: async () => snapshot(ref),
+        create: async value => { assert.equal(data.has(ref.path), false); data.set(ref.path, value); } }; },
         select() { return { get: async () => ({ docs: [] }) }; } };
     },
     runTransaction(fn) {
       const result = fila.then(() => fn({ get: async ref => snapshot(ref),
         create(ref, value) { assert.equal(data.has(ref.path), false); data.set(ref.path, value); },
+        set(ref, value) { data.set(ref.path, value); },
         update(ref, value) {
           const next = { ...data.get(ref.path) };
           for (const [key, val] of Object.entries(value)) {
@@ -64,8 +66,9 @@ function bancoFixture(data) {
 test('retorno do Pix consulta a cobrança original, preserva a parcela fiscal e ignora notificações repetidas', async t => {
   const id = randomUUID(), path = `_fiscal_pdv_vendas/${id}`;
   const { documentos, centavos } = prepararPdv({ meio: 'pix', itens: carrinho, cliente }, itens, config);
-  const data = new Map([[path, { uid: 'teste', centavos, documentos, estado: 'aguardando_pix', meio: 'pix', criadoEm: Date.now(),
-    operacoes: [], pagamentoId: 'pay_pdv', proxima: Date.now() }]]);
+  const data = new Map([['_fiscal_config/catalogo', { itens }], ['_fiscal_config/regras', config],
+    [path, { uid: 'teste', centavos, documentos, estado: 'aguardando_pix', meio: 'pix', criadoEm: Date.now(),
+      operacoes: [], pagamentoId: 'pay_pdv', proxima: Date.now() }]]);
   const db = bancoFixture(data);
   const enviados = [];
   t.mock.method(firebase, 'obterFirestoreAdmin', () => db);
@@ -94,23 +97,84 @@ test('retorno do Pix consulta a cobrança original, preserva a parcela fiscal e 
   await Promise.all([processarPixPdv(id, 'pay_pdv'), processarPixPdv(id, 'pay_pdv')]);
   assert.equal(enviados.length, 2);
   assert.equal(data.get(path).fiscalPendente, false);
+  for (const id of enviados) assert.equal(data.get(`_fiscal_operacoes/${id}`).versao, workflow.versaoConfigFiscal(workflow.lerConfig(config)));
   const nota = data.get(`_fiscal_operacoes/${enviados[1]}`);
   assert.equal(nota.centavos, 26000);
   assert.deepEqual(nota.doc.payload.pagamentos[0], { forma: 'pix', valor: '260.00',
     cartao: { integracao: 1, cnpj_credenciadora: '19540550000121', autorizacao } });
 });
 
-test('recebimento em dinheiro enfileira uma nota por modelo em uma transação idempotente', async t => {
+function simularNotasDev(t) {
+  const vars = ['NOTAS_DEV_API_KEY', 'NOTAS_DEV_EMPRESA_ID'];
+  const anterior = vars.map(key => process.env[key]);
+  for (const key of vars) process.env[key] = 'teste';
+  t.after(() => vars.forEach((key, i) => {
+    if (anterior[i] === undefined) delete process.env[key];
+    else process.env[key] = anterior[i];
+  }));
+  const envios = [];
+  t.mock.method(global, 'fetch', async (url, options) => {
+    assert.ok(url.startsWith('https://notas.dev/v1/'));
+    const rota = new URL(url).pathname.slice(3);
+    if (rota === '/certificado') return Response.json({ certificado: { definido: true, status: 'ok' } });
+    if (rota === '/saldo') return Response.json({ notas_disponiveis: 10 });
+    if (rota === '/prontidao') return Response.json({ prontidao: { pronto: true } });
+    if (rota === '/emitente') return Response.json({ emitente: { ie: 'teste', uf: 'GO', crt: 1, csc_definido: true,
+      tipos_disponiveis: ['nfce'], series: [{ modelo: 'nfce', ambiente: 'producao', serie: 5, proximo: 1 }] } });
+    if (rota === '/nfce/validar') return Response.json({ valido: true });
+    assert.ok(['/notas', '/nfce'].includes(rota));
+    assert.equal(options.method, 'POST');
+    assert.ok(options.headers['Idempotency-Key']);
+    envios.push({ rota, dados: JSON.parse(options.body) });
+    return Response.json({ [rota === '/notas' ? 'nota' : 'documento']: { id: `teste${envios.length}`, status: 'autorizada' } });
+  });
+  return envios;
+}
+
+test('venda mista em dinheiro chega ao emissor com cada modelo e valor, uma vez por documento', async t => {
   const data = new Map([['_fiscal_config/catalogo', { itens }], ['_fiscal_config/regras', config]]);
   t.mock.method(firebase, 'obterFirestoreAdmin', () => banco);
-  const banco = bancoFixture(data), disparos = [];
-  t.mock.method(workflow, 'processarOperacaoFiscal', async id => disparos.push(id));
-  t.mock.method(workflow, 'prontidaoDocumento', async modelo => modelo === 'nfce' ? 5 : undefined);
+  const banco = bancoFixture(data), envios = simularNotasDev(t), disparos = [];
+  const processar = workflow.processarOperacaoFiscal;
+  t.mock.method(workflow, 'processarOperacaoFiscal', id => {
+    const execucao = processar(id);
+    disparos.push(execucao);
+    return execucao;
+  });
   const input = { id: randomUUID(), meio: 'dinheiro', itens: carrinho, confirmado: true };
   await Promise.all([registrarVendaPdv(input, 'u'), registrarVendaPdv(input, 'u')]);
-  assert.equal(disparos.length, 2);
+  const notas = await Promise.all(disparos);
+  assert.deepEqual(notas.map(nota => [nota.modelo, nota.estado, nota.centavos]), [
+    ['nfse', 'autorizada', 4000], ['nfce', 'autorizada', 26000],
+  ]);
+  assert.deepEqual(envios.map(nota => nota.rota).sort(), ['/nfce', '/notas']);
+  assert.equal(envios.find(nota => nota.rota === '/nfce').dados.itens[0].quantidade, 2);
   assert.equal(data.get(`_fiscal_pdv_vendas/${input.id}`).estado, 'pago');
   await assert.rejects(registrarVendaPdv({ ...input, itens: [carrinho[0]] }, 'u'), /referência já foi usada/);
+});
+
+test('a revisão de uma falha do Caixa mantém a venda, o modelo, o valor e o identificador da operação', async t => {
+  const id = randomUUID();
+  const data = new Map([['_fiscal_config/catalogo', { itens }], ['_fiscal_config/regras', config]]);
+  const banco = bancoFixture(data);
+  t.mock.method(firebase, 'obterFirestoreAdmin', () => banco);
+  t.mock.method(workflow, 'processarOperacaoFiscal', async () => undefined);
+  const envios = simularNotasDev(t);
+  await registrarVendaPdv({ id, meio: 'dinheiro', itens: carrinho, confirmado: true }, 'u');
+  const path = `_fiscal_pdv_vendas/${id}`;
+  const venda = data.get(path);
+  const opPath = `_fiscal_operacoes/${venda.operacoes[0]}`;
+  const { doc, ...operacao } = data.get(opPath);
+  data.set(opPath, { ...operacao, estado: 'falhou' });
+  const original = { ambiente: 'producao', modelo: 'nfse', centavos: 4000, tomadorNaoIdentificado: true,
+    descricao: doc.payload.discriminacao, referenciaVenda: operacao.referenciaVenda.toUpperCase(), vendaAvulsaConferida: true };
+  await assert.rejects(workflow.criarPrevia({ ...original, centavos: 4100 }, 'u'), /modelo e o valor/);
+  const previa = await workflow.criarPrevia(original, 'u');
+  const confirmadas = await Promise.all([workflow.confirmarPrevia(previa.token, 'u'), workflow.confirmarPrevia(previa.token, 'u')]);
+  assert.deepEqual(confirmadas, [venda.operacoes[0], venda.operacoes[0]]);
+  assert.equal(data.get(path), venda);
+  assert.equal(data.get(opPath).estado, 'pronto');
+  assert.equal(envios.length, 0);
 });
 
 test('retorno inconclusivo ao criar Pix recupera a cobrança pela referência sem criar outra', async t => {

@@ -1,10 +1,11 @@
 import { createHash } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { catalogoPdv, type ItemPdv } from './fiscalPdvCatalogo';
-import { digits, documentoValido, FiscalError, montarDocumento, safeId, str, type FiscalDoc, type Preferencias } from './fiscalDocument';
+import { digits, documentoValido, FiscalError, montarDocumento, produtoFiscal, safeId, str, type FiscalDoc, type Preferencias } from './fiscalDocument';
 import { diaDaAgendaFiscal } from './fiscalReservaAgenda';
 import { centavosDaReserva, consultarAsaasFiscal, obterVinculoReserva } from './fiscalReservaPagamento';
-import { configFiscal, dbFiscal, enfileirarDocumentosPdv, operacoesDoPdv, processarOperacaoFiscal, prontidaoDocumento } from './fiscalWorkflow';
+import { configFiscal, configRef, dbFiscal, enfileirarDocumentosPdv, lerConfig, operacoesDoPdv, processarOperacaoFiscal,
+  prontidaoDocumento, versaoConfigFiscal } from './fiscalWorkflow';
 
 const COLECAO = '_fiscal_pdv_vendas';
 const ESPERA = 8_000;
@@ -16,6 +17,7 @@ type Venda = {
   uid: string; assinatura: string; centavos: number; meio: 'pix' | 'dinheiro'; estado: 'criando_pix' | 'aguardando_pix' | 'pago' | 'encerrado';
   documentos: FiscalDoc[]; operacoes: string[]; criadoEm: number; tentativaEnviada?: boolean; pagamentoId?: string;
   proxima?: number; motivo?: string; cliente?: { nome: string; documento: string }; fiscalPendente?: boolean;
+  versaoFiscal?: string;
 };
 
 export function prepararPdv(raw: Record<string, any>, catalogo: ItemPdv[], config: Preferencias) {
@@ -87,6 +89,7 @@ export async function registrarVendaPdv(raw: Record<string, any>, uid: string) {
   if (existente) { conferirRepeticao(existente); return { id }; }
   const [catalogo, config] = await Promise.all([catalogoPdv(db), configFiscal()]);
   const { centavos, documentos, cliente } = prepararPdv(raw, catalogo, config);
+  const versaoFiscal = versaoConfigFiscal(config);
   await Promise.all(documentos.map(async doc => {
     const serie = await prontidaoDocumento(doc.modelo, doc.ambiente);
     if (serie !== undefined) doc.payload.serie = serie;
@@ -95,9 +98,9 @@ export async function registrarVendaPdv(raw: Record<string, any>, uid: string) {
     const atual = (await tx.get(ref)).data() as Venda | undefined;
     if (atual) { conferirRepeticao(atual); return []; }
     const agora = Date.now();
-    const ids = meio === 'dinheiro' ? enfileirarDocumentosPdv(tx, db, `PDV-${id}`, documentos, uid) : [];
+    const ids = meio === 'dinheiro' ? enfileirarDocumentosPdv(tx, db, `PDV-${id}`, documentos, uid, versaoFiscal) : [];
     const venda: Venda = { uid, assinatura, centavos, meio, estado: meio === 'dinheiro' ? 'pago' : 'criando_pix', operacoes: ids, criadoEm: agora,
-      documentos: meio === 'dinheiro' ? [] : documentos,
+      versaoFiscal, documentos: meio === 'dinheiro' ? [] : documentos,
       ...(meio === 'pix' && cliente ? { cliente, proxima: agora } : {}) };
     tx.create(ref, venda);
     return ids;
@@ -163,6 +166,31 @@ function comVinculoPix(doc: FiscalDoc, vinculo: NonNullable<Awaited<ReturnType<t
     cartao: { integracao: 1, cnpj_credenciadora: vinculo.cnpj, autorizacao: vinculo.autorizacao } })) } };
 }
 
+// Vendas Pix abertas antes de salvar a versão precisam conferir os dados fiscais gravados antes de entrar na fila.
+function documentoLegadoConfere(doc: FiscalDoc, config: Preferencias, catalogo: Map<string, ItemPdv>) {
+  if (doc.modelo === 'nfse') {
+    const { trilha } = config;
+    const dados = doc.payload.configuracao as Record<string, unknown>;
+    return trilha.aprovada && (doc.payload.configuracao_id ?? '') === trilha.configuracaoId &&
+      dados.codigo_servico === trilha.servico && dados.codigo_cnae === trilha.cnae && dados.codigo_nbs === trilha.nbs &&
+      dados.iss_retido === (trilha.semRetencao ? false : undefined);
+  }
+  const itens = doc.payload.itens as { codigo: string; ncm: string; cfop: string; cest?: string;
+    icms: { orig: number; CSOSN: string }; pis: { CST: string }; cofins: { CST: string } }[];
+  return itens.every(linha => {
+    const item = catalogo.get(linha.codigo);
+    if (!item || item.perfil === 'trilha' || (item.perfil === 'brunch' && !config.brunch.aprovada)) return false;
+    try {
+      const trib = produtoFiscal(item.perfil === 'brunch' ? config.brunch : item, item.perfil === 'balcao');
+      return linha.ncm === trib.ncm && linha.cfop === trib.cfop && (linha.cest ?? '') === trib.cest &&
+        linha.icms.orig === Number(trib.origem) && linha.icms.CSOSN === trib.csosn && linha.pis.CST === trib.pis && linha.cofins.CST === trib.cofins;
+    } catch (error) {
+      if (error instanceof FiscalError) return false;
+      throw error;
+    }
+  });
+}
+
 export async function processarPixPdv(id: string, notificacaoId?: string) {
   const db = dbFiscal(), ref = vendaRef(db, id), referencia = `PDV-${id}`;
   const venda = await db.runTransaction(async tx => {
@@ -200,11 +228,17 @@ export async function processarPixPdv(id: string, notificacaoId?: string) {
   const vinculo = venda.documentos.some(nota => nota.modelo !== 'nfse') ? await obterVinculoReserva(cobranca.id, {
     centavos: venda.centavos, billingType: 'PIX', ...(safeId(cobranca.pixTransaction) ? { pixTransaction: cobranca.pixTransaction } : {}),
   }).catch(() => undefined) : undefined;
+  const catalogoLegado = !venda.versaoFiscal && vinculo ? await catalogoPdv(db) : [];
+  const itensLegados = new Map(catalogoLegado.map(item => [item.codigo, item]));
   const ids = await db.runTransaction(async tx => {
     const atual = (await tx.get(ref)).data() as Venda | undefined;
     if (!atual || atual.estado === 'encerrado' || (atual.pagamentoId && atual.pagamentoId !== cobranca.id)) return [];
     const prontos = atual.documentos.flatMap(doc => doc.modelo === 'nfse' ? [doc] : vinculo ? [comVinculoPix(doc, vinculo)] : []);
-    const operacoes = enfileirarDocumentosPdv(tx, db, referencia, prontos, atual.uid);
+    const regrasLegadas = !atual.versaoFiscal && prontos.length ? lerConfig((await tx.get(configRef(db))).data()) : undefined;
+    const operacoes = prontos.flatMap(doc => {
+      const versao = regrasLegadas && documentoLegadoConfere(doc, regrasLegadas, itensLegados) ? versaoConfigFiscal(regrasLegadas) : atual.versaoFiscal;
+      return enfileirarDocumentosPdv(tx, db, referencia, [doc], atual.uid, versao ?? '');
+    });
     const restantes = atual.documentos.filter(doc => !vinculo && doc.modelo !== 'nfse');
     tx.update(ref, { operacoes: [...atual.operacoes, ...operacoes], documentos: restantes, estado: 'pago', pagamentoId: cobranca.id, cliente: FieldValue.delete(),
       motivo: restantes.length ? 'Pix recebido. A nota de produto aguarda os dados fiscais do comprovante Asaas.' : FieldValue.delete(),
