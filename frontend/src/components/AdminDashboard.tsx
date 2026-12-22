@@ -20,7 +20,6 @@ import { reservaManualNaExibicao } from '../utils/classificacaoPagamentoReserva'
 import { preencherReservaAsaas } from '../utils/preenchimentoReservaAsaas';
 import { RegistroPagamentoAsaas, ReservaRespostasEditor } from './RegistroPagamentoAsaas';
 import {
-  compararHorariosComIndefinidosNoFim,
   compararTextoNumericamente,
   montarChaveVagasExtrasDia,
   montarChaveVagasExtrasDiaGeral,
@@ -31,9 +30,11 @@ import {
   obterVagasExtrasDisponibilidade,
 } from '../utils/disponibilidade';
 import {
+  compararHorariosDaAgenda,
   contarParticipantesReserva,
   horarioNaAgendaReserva,
   nomesAtividadesReserva,
+  resumoBrunchReserva,
   resumirParticipantesReserva,
   rotuloParticipanteComIdades,
   rotuloAtividadeReserva,
@@ -1060,7 +1061,7 @@ function AdminTabHeader({
   defaultMetricsCollapsed = false,
 }: {
   title: string;
-  description?: string;
+  description?: React.ReactNode;
   icon: IconType;
   actions?: AdminTabActionConfig[];
   metrics?: AdminTabMetricConfig[];
@@ -4559,15 +4560,29 @@ export default function AdminDashboard() {
     return rotulo ? [rotulo] : [];
   };
 
+  const resumoBrunchDia = useMemo(() => {
+    const grupos = Object.entries(reservas)
+      .sort(([a], [b]) => compararHorariosDaAgenda(a, b))
+      .flatMap(([horario, lista]) => {
+        const reservasBrunch = lista.flatMap(reserva => {
+          const resumo = resumoBrunchReserva(reserva, pacotes, combos, tiposClientes, {
+            naoPaganteLegadoAdicional: reservaEhManual(reserva),
+          });
+          return resumo ? [{ reserva, ...resumo }] : [];
+        }).sort((a, b) => b.total - a.total || compararTextoNumericamente(a.reserva.nome ?? '', b.reserva.nome ?? ''));
+        if (!reservasBrunch.length) return [];
+        return [{ horario, reservas: reservasBrunch, total: reservasBrunch.reduce((soma, item) => soma + item.total, 0) }];
+      });
+    return {
+      grupos,
+      totalReservas: grupos.reduce((soma, grupo) => soma + grupo.reservas.length, 0),
+      totalPessoas: grupos.reduce((soma, grupo) => soma + grupo.total, 0),
+    };
+  }, [reservas, pacotes, combos, tiposClientes]);
+
   const reservasAgendaResumo = useMemo(() => {
     const grupos = Object.keys(reservas)
-      .sort((a, b) => {
-        const aIndefinido = a.toLowerCase().includes('especificado');
-        const bIndefinido = b.toLowerCase().includes('especificado');
-        if (aIndefinido && !bIndefinido) return 1;
-        if (!aIndefinido && bIndefinido) return -1;
-        return compararHorariosComIndefinidosNoFim(a, b);
-      })
+      .sort(compararHorariosDaAgenda)
       .map((horario) => {
         const filtradas = (reservas[horario] ?? []).filter(reservaAtendeFiltrosAgenda);
         if (filtradas.length === 0) return null;
@@ -4609,84 +4624,9 @@ export default function AdminDashboard() {
         } => Boolean(grupo)
       );
 
-    const reservasFiltradas = grupos.flatMap((grupo) => grupo.reservas);
-
-    // Alem dos filtros da agenda, o resumo (numeros) so considera reservas de
-    // pacotes marcados para contar no calendario. A lista de reservas acima
-    // (grupos) continua mostrando tudo, sem esse filtro adicional.
-    const reservasParaResumo = reservasFiltradas.filter(reservaContaNoCalendario);
-    const totalReservas = reservasParaResumo.length;
-    const totalParticipantes = reservasParaResumo.reduce(
-      (acc, reserva) => acc + calcularParticipantes(reserva),
-      0
-    );
-    const totalChegadas = reservasParaResumo.filter((reserva) => reserva.chegou === true).length;
-    const faturamento = reservasParaResumo.reduce((acc, reserva) => {
-      const valor = Number(reserva.valor ?? 0);
-      return acc + (Number.isFinite(valor) ? valor : 0);
-    }, 0);
-
-    // Agrupa participantes por COMBINACAO de pacotes da reserva:
-    // - Se a combinacao bate com um combo cadastrado (mesmo set de pacoteIds),
-    //   agrupa sob o nome do combo (chave: combo:<id>)
-    // - Senao usa a combinacao literal dos pacotes (chave: pacotes:<ids ordenados>)
-    // Assim quem comprou 'Brunch+Trilha' NAO e contado 2x (uma vez em Brunch,
-    // outra em Trilha), mas separadamente de quem comprou so Brunch.
-    const totaisPorCombinacaoMap = new Map<string, { nome: string; total: number }>();
-    reservasParaResumo.forEach((reserva) => {
-      const totalReserva = calcularParticipantes(reserva);
-      if (totalReserva <= 0) return;
-      const idsPacote = inferirPacoteIdsReserva(reserva);
-      if (idsPacote.length === 0) {
-        // Fallback: usa o texto de atividade
-        const chave = `atividade:${((reserva.atividade ?? '').trim() || 'Sem pacote')}`;
-        const nome = ((reserva.atividade ?? '').trim() || 'Sem pacote');
-        const atual = totaisPorCombinacaoMap.get(chave) ?? { nome, total: 0 };
-        atual.total += totalReserva;
-        totaisPorCombinacaoMap.set(chave, atual);
-        return;
-      }
-      const idsOrdenados = Array.from(new Set(idsPacote)).sort();
-      // Verifica se a combinacao bate com algum combo cadastrado
-      const comboCorrespondente = combos.find((combo) => {
-        const idsCombo = Array.from(new Set((combo.pacoteIds ?? []).map(String))).sort();
-        return idsCombo.length === idsOrdenados.length &&
-          idsCombo.every((id, idx) => id === idsOrdenados[idx]);
-      });
-      let chave: string;
-      let nome: string;
-      if (comboCorrespondente) {
-        chave = `combo:${comboCorrespondente.id ?? comboCorrespondente.nome}`;
-        nome = comboCorrespondente.nome;
-      } else if (idsOrdenados.length === 1) {
-        const pacote = pacotes.find((p) => p.id === idsOrdenados[0]);
-        chave = `pacote:${idsOrdenados[0]}`;
-        nome = pacote?.nome ?? 'Pacote removido';
-      } else {
-        chave = `pacotes:${idsOrdenados.join('+')}`;
-        nome = idsOrdenados
-          .map((id) => pacotes.find((p) => p.id === id)?.nome ?? 'Pacote')
-          .join(' + ');
-      }
-      const atual = totaisPorCombinacaoMap.get(chave) ?? { nome, total: 0 };
-      atual.total += totalReserva;
-      totaisPorCombinacaoMap.set(chave, atual);
-    });
-    const participantesPorPacote = Array.from(totaisPorCombinacaoMap.values())
-      .filter((item) => item.total > 0)
-      .sort((a, b) => b.total - a.total);
-
-    return {
-      grupos,
-      totalReservas,
-      totalParticipantes,
-      totalChegadas,
-      totalPendentes: Math.max(totalReservas - totalChegadas, 0),
-      totalPreReservas: reservasParaResumo.filter((reserva) => statusEhPreReserva(reserva)).length,
-      totalPets: reservasParaResumo.filter((reserva) => reserva.temPet === true).length,
-      faturamento,
-      participantesPorPacote,
-    };
+    const totalReservas = grupos.reduce((total, grupo) => total + grupo.totalReservasHorario, 0);
+    const totalChegadas = grupos.reduce((total, grupo) => total + grupo.totalChegadasHorario, 0);
+    return { grupos, totalReservas, totalChegadas, totalPendentes: totalReservas - totalChegadas };
   }, [
     reservas,
     tiposClientes,
@@ -4697,8 +4637,6 @@ export default function AdminDashboard() {
     filtroPerfilReserva,
     pacotes,
     combos,
-    inferirPacoteIdsReserva,
-    reservaContaNoCalendario,
   ]);
 
 
@@ -8849,6 +8787,10 @@ export default function AdminDashboard() {
 
           <AdminTabHeader
             title={`Reservas de ${dayjs(selectedDate).format('DD/MM/YYYY')}`}
+            description={!carregandoAgenda && <span className="admin-brunch-day-total" aria-live="polite">
+              <strong>{resumoBrunchDia.totalPessoas.toLocaleString('pt-BR')}</strong>
+              {resumoBrunchDia.totalPessoas === 1 ? ' pessoa no Brunch' : ' pessoas no Brunch'}
+            </span>}
             icon={FaCalendarAlt}
             actions={[
               {
@@ -9045,13 +8987,6 @@ export default function AdminDashboard() {
                 {reservasAgendaResumo.totalPendentes} {reservasAgendaResumo.totalPendentes === 1 ? 'aguarda' : 'aguardam'} chegada
               </span>
             )}
-            {reservasAgendaResumo.participantesPorPacote.length > 0 && (
-              <div className="admin-agenda-results__packages" aria-label="Participantes por pacote">
-                {reservasAgendaResumo.participantesPorPacote.map((item) => (
-                  <span key={item.nome}>{item.total} {item.nome}</span>
-                ))}
-              </div>
-            )}
           </div>
           )}
 
@@ -9177,13 +9112,7 @@ export default function AdminDashboard() {
                       ) : (
 
                         Object.keys(reservas)
-                          .sort((a, b) => {
-                            const aIndefinido = a.toLowerCase().includes('especificado');
-                            const bIndefinido = b.toLowerCase().includes('especificado');
-                            if (aIndefinido && !bIndefinido) return 1;
-                            if (!aIndefinido && bIndefinido) return -1;
-                            return compararHorariosComIndefinidosNoFim(a, b);
-                          })
+                          .sort(compararHorariosDaAgenda)
                           .map((horario) => {
                             const reservasPorHorario = reservas[horario];
                             const filtradas = reservasPorHorario.filter(reservaAtendeFiltrosAgenda);
@@ -9482,19 +9411,7 @@ export default function AdminDashboard() {
 
                       Object.keys(reservas)
 
-                        .sort((a, b) => {
-
-                          const aIndefinido = a.toLowerCase().includes('especificado');
-
-                          const bIndefinido = b.toLowerCase().includes('especificado');
-
-                          if (aIndefinido && !bIndefinido) return 1;
-
-                          if (!aIndefinido && bIndefinido) return -1;
-
-                          return compararHorariosComIndefinidosNoFim(a, b);
-
-                        })
+                        .sort(compararHorariosDaAgenda)
 
                         .map((horario) => {
 
@@ -9952,13 +9869,7 @@ export default function AdminDashboard() {
                 ) : (
 
                   Object.keys(reservas)
-                    .sort((a, b) => {
-                      const aIndefinido = a.toLowerCase().includes('especificado');
-                      const bIndefinido = b.toLowerCase().includes('especificado');
-                      if (aIndefinido && !bIndefinido) return 1;
-                      if (!aIndefinido && bIndefinido) return -1;
-                      return compararHorariosComIndefinidosNoFim(a, b);
-                    })
+                    .sort(compararHorariosDaAgenda)
                     .map((horario) => {
                       const reservasPorHorario = reservas[horario];
                       const filtradas = reservasPorHorario.filter(reservaAtendeFiltrosAgenda);
@@ -10519,19 +10430,7 @@ export default function AdminDashboard() {
 
                   Object.keys(reservas)
 
-                    .sort((a, b) => {
-
-                      const aIndefinido = a.toLowerCase().includes('especificado');
-
-                      const bIndefinido = b.toLowerCase().includes('especificado');
-
-                      if (aIndefinido && !bIndefinido) return 1;
-
-                      if (!aIndefinido && bIndefinido) return -1;
-
-                      return compararHorariosComIndefinidosNoFim(a, b);
-
-                    })
+                    .sort(compararHorariosDaAgenda)
 
                     .map((horario) => {
 
@@ -10858,20 +10757,10 @@ export default function AdminDashboard() {
 
 
 
-          {modalResumoDia && (() => {
-            const horariosOrdenados = Object.keys(reservas).sort((a, b) => {
-              const aIndef = a.toLowerCase().includes('especificado');
-              const bIndef = b.toLowerCase().includes('especificado');
-              if (aIndef && !bIndef) return 1;
-              if (!aIndef && bIndef) return -1;
-              return compararHorariosComIndefinidosNoFim(a, b);
-            });
-            const totalReservas = Object.values(reservas).reduce((s, l) => s + l.length, 0);
-            const totalPax = Object.values(reservas).reduce((s, l) => s + l.reduce((ss, r) => ss + calcularParticipantes(r), 0), 0);
-            const dataExibicao = dayjs(selectedDate).format('DD/MM/YYYY');
-            return (
+          {modalResumoDia && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 px-3 py-4 sm:px-6">
-                <div className="flex w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" style={{ maxHeight: 'calc(100vh - 2rem)' }}>
+                <div className="flex w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" style={{ maxHeight: 'calc(100vh - 2rem)' }}
+                  role="dialog" aria-modal="true" aria-labelledby="resumo-brunch-dia-titulo">
 
                   {/* Header */}
                   <div className="flex flex-shrink-0 items-center justify-between border-b border-slate-200 px-5 py-4">
@@ -10880,8 +10769,8 @@ export default function AdminDashboard() {
                         <FaListUl className="h-3.5 w-3.5" />
                       </span>
                       <div>
-                        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Resumo do dia</p>
-                        <p className="text-sm font-bold text-slate-900">{dataExibicao}</p>
+                        <p id="resumo-brunch-dia-titulo" className="text-xs font-semibold uppercase tracking-wider text-slate-400">Resumo do dia · Brunch</p>
+                        <p className="text-sm font-bold text-slate-900">{dayjs(selectedDate).format('DD/MM/YYYY')}</p>
                       </div>
                     </div>
                     <button
@@ -10896,43 +10785,29 @@ export default function AdminDashboard() {
 
                   {/* Colunas por horário */}
                   <div className="min-h-0 flex-1 overflow-auto">
-                    {horariosOrdenados.length === 0 ? (
+                    {resumoBrunchDia.grupos.length === 0 ? (
                       <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
                         <FaCalendarAlt className="h-8 w-8 text-slate-200" />
-                        <p className="text-sm text-slate-400">Nenhuma reserva neste dia.</p>
+                        <p className="text-sm text-slate-500">Nenhuma reserva de Brunch neste dia.</p>
                       </div>
                     ) : (
-                      <div className="flex h-full gap-0 divide-x divide-slate-100">
-                        {horariosOrdenados.map((horario) => {
-                          const lista = [...(reservas[horario] ?? [])].sort((a, b) => {
-                            const diferencaParticipantes =
-                              calcularParticipantes(b) - calcularParticipantes(a);
-                            if (diferencaParticipantes !== 0) {
-                              return diferencaParticipantes;
-                            }
-
-                            return compararTextoNumericamente(
-                              (a.nome ?? '').toString(),
-                              (b.nome ?? '').toString()
-                            );
-                          });
-                          const paxHorario = lista.reduce((s, r) => s + calcularParticipantes(r), 0);
+                      <div className="flex flex-col divide-y divide-slate-100 sm:h-full sm:flex-row sm:divide-x sm:divide-y-0">
+                        {resumoBrunchDia.grupos.map(({ horario, reservas: lista, total }) => {
                           return (
                             <div key={horario} className="flex min-w-[10rem] flex-1 flex-col">
                               {/* Cabeçalho da coluna */}
                               <div className="flex flex-shrink-0 flex-col gap-0.5 border-b border-slate-100 bg-slate-50 px-3 py-3">
                                 <span className="flex items-center gap-1.5 text-sm font-bold text-slate-800">
                                   <FaClock className="h-3 w-3 text-[#8B4F23]" />
-                                  {tipoHorarioNaAgenda(horario) === 'Faixa de visita' ? `Faixa · ${horario}` : horario}
+                                  {horario.toLowerCase().includes('especificado') ? 'Sem horário definido' : horario}
                                 </span>
-                                <span className="text-xs text-slate-400">{lista.length} reserva{lista.length !== 1 ? 's' : ''} · {paxHorario} pax</span>
+                                <span className="text-xs text-slate-500">{lista.length} reserva{lista.length !== 1 ? 's' : ''} · {total} {total === 1 ? 'pessoa' : 'pessoas'}</span>
                               </div>
                               {/* Reservas da coluna */}
                               <ul className="flex-1 divide-y divide-slate-50 overflow-y-auto">
-                                {lista.map((r, idx) => {
+                                {lista.map(({ reserva: r, categorias }, idx) => {
                                   const key = r.id ?? `resumo-${horario}-${idx}`;
-                                  const tipos = montarResumoParticipantes(r)
-                                    .map((item) => `${item.inicial}:${item.quantidade}`);
+                                  const tipos = categorias.map((item) => `${item.inicial}:${item.quantidade}`);
                                   const chegou = r.chegou === true;
                                   const perguntasResumo = obterPerguntasComResposta(r);
                                   return (
@@ -10998,16 +10873,15 @@ export default function AdminDashboard() {
                   </div>
 
                   {/* Footer */}
-                  {totalReservas > 0 && (
-                    <div className="flex flex-shrink-0 items-center justify-between border-t border-slate-100 bg-slate-50 px-5 py-3">
-                      <span className="text-xs text-slate-400">{horariosOrdenados.length} horário{horariosOrdenados.length !== 1 ? 's' : ''} · {totalReservas} reserva{totalReservas !== 1 ? 's' : ''}</span>
-                      <span className="text-xs font-semibold text-slate-600">{totalPax} participantes no total</span>
+                  {resumoBrunchDia.totalReservas > 0 && (
+                    <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">
+                      <span className="text-xs text-slate-500">{resumoBrunchDia.totalReservas} reserva{resumoBrunchDia.totalReservas !== 1 ? 's' : ''}</span>
+                      <span className="text-xs font-semibold text-slate-600">{resumoBrunchDia.totalPessoas} {resumoBrunchDia.totalPessoas === 1 ? 'pessoa no Brunch' : 'pessoas no Brunch'}</span>
                     </div>
                   )}
                 </div>
               </div>
-            );
-          })()}
+          )}
 
           {modalReserva && editReserva && (
 

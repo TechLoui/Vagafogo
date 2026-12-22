@@ -3,7 +3,7 @@ import type { IconType } from 'react-icons';
 
 type Props = {
   title: string;
-  description?: string;
+  description?: ReactNode;
   icon: IconType;
   actions?: ReactNode;
 };

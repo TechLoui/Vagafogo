@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   nomeTipoParticipante, resumirParticipantesReserva, nomesAtividadesReserva, rotuloAtividadeReserva,
   rotuloParticipanteComIdades, contarParticipantesReserva, horarioNaAgendaReserva, tipoHorarioNaAgenda,
+  compararHorariosDaAgenda, resumoBrunchReserva,
 } from '../src/utils/reservaResumo.ts';
 
 const adultId = 'wo7n4CGFJYC6WO9Ez1wh';
@@ -27,7 +28,24 @@ test('agrupa trilha avulsa pela faixa do catálogo e mantém a hora do brunch e 
   assert.equal(horarioNaAgendaReserva({ ...reserva, horario: '' }, [{ ...trilha, horarioFim: '' }]), 'Faixa livre');
   assert.equal(tipoHorarioNaAgenda('09:00–16:00'), 'Faixa de visita');
   assert.equal(tipoHorarioNaAgenda('09:00'), 'Horário');
+  assert.deepEqual(['09:00–16:00', '13:00', '11:00'].sort(compararHorariosDaAgenda), ['11:00', '13:00', '09:00–16:00']);
   assert.deepEqual(reserva, copia);
+});
+
+test('resumo de Brunch inclui o combo e exclui pessoas de um grupo de trilha avulsa', () => {
+  const pacotes = [{ id: 'brunch', nome: 'Brunch Gastronômico' }, { id: 'trilha', nome: 'Trilha Ecológica' }];
+  const combos = [{ id: 'combo', nome: 'Passaporte', pacoteIds: ['brunch', 'trilha'] }];
+  const participantesPorTipo = { [adultId]: 8, [childId]: 2 };
+  const combo = { tipo: 'combo', refId: 'combo', participantesPorTipo: { [adultId]: 4, [childId]: 2 }, participantes: 6 };
+  const trilha = { tipo: 'pacote', refId: 'trilha', participantesPorTipo: { [adultId]: 4 }, participantes: 4 };
+  const resumo = reserva => resumoBrunchReserva(reserva, pacotes, combos, types, { naoPaganteLegadoAdicional: false });
+  assert.equal(resumo({ atividade: 'Trilha', adultos: 4 }), undefined);
+  assert.equal(resumo({ atividade: 'Brunch', adultos: 3 }).total, 3);
+  assert.equal(resumo({ atividade: 'Brunch + Trilha', adultos: 2, naoPagante: 1 }).total, 3);
+  assert.equal(resumo({ gruposParticipacao: [combo] }).total, 6);
+  const misto = resumo({ pacoteIds: ['brunch', 'trilha'], participantesPorTipo, gruposParticipacao: [combo, trilha] });
+  assert.equal(misto.total, 6);
+  assert.deepEqual(misto.categorias.map(item => [item.inicial, item.quantidade]), [['A', 4], ['C', 2]]);
 });
 
 test('resolve os IDs do catálogo e mostra inicial com quantidade sem duplicar legado', () => {

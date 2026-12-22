@@ -1,4 +1,5 @@
 import { normalizarLimiteIdade, tipoEhInfantil } from './idadeParticipante.ts';
+import { compararHorariosComIndefinidosNoFim } from './disponibilidade.ts';
 
 export type TipoParticipanteResumo = { id?: string; nome: string };
 export type OpcoesParticipantesReserva = { naoPaganteLegadoAdicional?: boolean };
@@ -260,6 +261,40 @@ export function rotuloAtividadeReserva(
   return Array.from(new Map(labels.map((name) => [normalizar(name), name])).values()).join(' + ');
 }
 
+export function resumoBrunchReserva(
+  reserva: ReservaParaResumo,
+  pacotes: readonly AtividadeReservaResumo[],
+  combos: readonly AtividadeReservaResumo[],
+  tipos: readonly TipoParticipanteResumo[],
+  opcoes: OpcoesParticipantesReserva,
+) {
+  const temBrunch = (nomes: string[]) => nomes.some(nome => /\bbrunch\b/.test(normalizar(nome)));
+  const grupos = reserva.gruposParticipacao ?? [];
+  const gruposBrunch = grupos.filter(grupo => {
+    const ids = grupo.pacoteIds?.length ? grupo.pacoteIds : grupo.tipo === 'combo'
+      ? combos.find(combo => combo.id === grupo.refId)?.pacoteIds
+      : grupo.refId ? [grupo.refId] : undefined;
+    return temBrunch(nomesAtividadesReserva({ pacoteIds: ids, gruposParticipacao: [grupo] }, pacotes, combos));
+  });
+  if (!gruposBrunch.length && !temBrunch(nomesAtividadesReserva(reserva, pacotes, combos))) return;
+
+  const contagem = gruposBrunch.reduce((total, grupo) => total + Math.max(
+    quantidade(grupo.participantes),
+    contarParticipantesReserva(grupo, tipos),
+  ), 0);
+  if (gruposBrunch.length && gruposBrunch.length < grupos.length) {
+    const porTipo: Record<string, number> = Object.create(null);
+    for (const grupo of gruposBrunch) {
+      for (const [tipo, valor] of Object.entries(grupo.participantesPorTipo ?? {})) {
+        porTipo[tipo] = (porTipo[tipo] ?? 0) + quantidade(valor);
+      }
+    }
+    return { total: contagem, categorias: resumirParticipantesReserva({ participantesPorTipo: porTipo }, tipos) };
+  }
+  const categorias = resumirParticipantesReserva(reserva, tipos, opcoes);
+  return { total: Math.max(contagem, categorias.reduce((total, item) => total + item.quantidade, 0)), categorias };
+}
+
 const horarioPadded = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
 const rotuloFaixaLivre = 'Faixa livre';
 
@@ -294,3 +329,8 @@ export function horarioNaAgendaReserva(
 
 export const tipoHorarioNaAgenda = (horario: string) => horario === rotuloFaixaLivre
   || (horario.includes('–') && horario.split('–').every(parte => horarioPadded.test(parte))) ? 'Faixa de visita' : 'Horário';
+
+export const compararHorariosDaAgenda = (a: string, b: string) => (
+  Number(tipoHorarioNaAgenda(a) === 'Faixa de visita') - Number(tipoHorarioNaAgenda(b) === 'Faixa de visita')
+  || compararHorariosComIndefinidosNoFim(a, b)
+);

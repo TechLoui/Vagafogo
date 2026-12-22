@@ -328,17 +328,16 @@
 
 .admin-agenda-results strong { color: var(--panel-text); }
 
-.admin-agenda-results__packages {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
-
-.admin-agenda-results__packages span {
-  padding: 0.2rem 0.55rem;
+.admin-brunch-day-total {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.32rem;
+  padding: 0.2rem 0.6rem;
   border-radius: 999px;
   background: var(--panel-active);
   color: var(--panel-accent);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
 .admin-search-panel {
