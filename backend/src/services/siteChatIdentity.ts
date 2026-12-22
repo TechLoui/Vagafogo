@@ -1,9 +1,30 @@
 import { shouldOfferEnvironmentalEducationContact } from "./siteEnvironmentalEducation";
+import { cpfConsultaValido, normalizarCpfConsulta } from "./publicBookingData";
 
 type ClientMessage = { from: string; text: string };
 const NAME_INTRO = /^(?:(?:(?:eu\s+)?sou|me chamo|meu nome [ée]|pode me chamar de)\s+(?:(?:o|a)\s+)?|nome(?: completo)?\s*:\s*)/i;
 const plain = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().replace(/[.!?]+$/, "");
 const isIdentityDecline = (value: string) => /^(?:prefiro|nao quero|nao vou)\s+(?:nao\s+)?informar(?:\s+(?:(?:o|meu)\s+)?(?:nome|whatsapp|telefone))?$/.test(plain(value));
+
+const consultaDeReserva = (message: string) => {
+  const text = plain(message);
+  return /\breserva\b/.test(text)
+    && /\b(consultar|acompanhar|localizar|verificar|status|detalhes|esta confirmada|foi confirmada|ver (?:a|minha) reserva)\b/.test(text)
+    && !/\b(disponibilidade|atras\w*|cancel\w*|estorn\w*|reembols\w*)\b/.test(text);
+};
+
+export function consultaCpfNoChatSite(message: string, previous: ClientMessage[]) {
+  if (consultaDeReserva(message)) return true;
+  const text = plain(message);
+  const cpf = normalizarCpfConsulta(text.replace(/^(?:(?:meu|o) )?cpf\s*[:\-]?\s*/, ""));
+  if (cpf.length < 5) return false;
+  const lastReply = plain([...previous].reverse().find(item => item.from === "bot")?.text ?? "");
+  const lastQuestion = [...previous].reverse().find(item => item.from === "client")?.text ?? "";
+  return /\bcpf\b/.test(lastReply) && /consultar sua reserva|nao encontrei reservas/.test(lastReply)
+    || lastReply.includes("enviar o codigo completo da reserva")
+    || isSiteNamePrompt(lastReply) && consultaDeReserva(lastQuestion)
+    || !previous.some(item => item.from === "client") && cpfConsultaValido(cpf);
+}
 
 export const siteIdentityDeclines = (messages: ClientMessage[]) => {
   let lastPrompt: "name" | "phone" | null = null;

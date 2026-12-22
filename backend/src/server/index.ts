@@ -99,7 +99,7 @@ import {
 } from "../services/siteChatConversations";
 import { estadoRetomadaSite, iniciarProcessadorLembretesReservaSite } from "../services/siteBookingFollowups";
 import { obterFirestoreAdmin } from "../services/firebaseAdmin";
-import { isSiteNamePrompt, isSitePhonePrompt, nameFromSiteMessage, normalizeSiteVisitorName, siteVisitorIdentityDecision } from "../services/siteChatIdentity";
+import { consultaCpfNoChatSite, isSiteNamePrompt, isSitePhonePrompt, nameFromSiteMessage, normalizeSiteVisitorName, siteVisitorIdentityDecision } from "../services/siteChatIdentity";
 import { shouldOfferEnvironmentalEducationContact } from "../services/siteEnvironmentalEducation";
 import { consultarAgendaReservaSite } from "../services/siteBookingAvailability";
 import { requireTimeBeforeParticipants } from "../services/siteBookingStepOrder";
@@ -448,8 +448,9 @@ app.post('/atendimento/site/mensagem', async (req, res) => {
   const lastSiteMessage = existingConversation?.messages[existingConversation.messages.length - 1];
   const reschedulingContext = await obterContextoRemarcacao({ sessionId, telefone: telefone || existingConversation?.phone || "" })
     .catch(() => ({ pendente: false, contexto: undefined }));
-  const collectingReservationIdentity = reschedulingContext.pendente
-    && ["cpf", "reserva"].includes(String(reschedulingContext.contexto?.proximoCampo || ""));
+  const consultaCpf = consultaCpfNoChatSite(mensagem, existingConversation?.messages ?? []);
+  const collectingReservationIdentity = consultaCpf || reschedulingContext.pendente
+    && ["cpf", "reserva", "horarioAtual"].includes(String(reschedulingContext.contexto?.proximoCampo || ""));
   const awaitingName = lastSiteMessage?.from === "bot" && isSiteNamePrompt(lastSiteMessage.text);
   // registrarMensagemConversaSite mutates the cached conversation in place. Capture
   // the identity that existed before this client message for the next decision.
@@ -486,7 +487,7 @@ app.post('/atendimento/site/mensagem', async (req, res) => {
     phone: telefoneAtendimento,
     incrementUnread: true,
   });
-  if (!existingConversation || (nome && previousName !== nome) || (!previousPhone && telefoneAtendimento)) {
+  if (!consultaCpf && (!existingConversation || (nome && previousName !== nome) || (!previousPhone && telefoneAtendimento))) {
     try {
       await registrarLeadAgente({
         sessionId,
@@ -502,7 +503,7 @@ app.post('/atendimento/site/mensagem', async (req, res) => {
       console.error("[site-chat] Nao foi possivel registrar o lead do site:", error);
     }
   }
-  if ((wantsWhatsapp || collectingWhatsapp || retryingWhatsapp || ownerEscalation)
+  if (!consultaCpf && (wantsWhatsapp || collectingWhatsapp || retryingWhatsapp || ownerEscalation)
     && podeResponderContinuacaoAutomaticaSite(storedClientMessage.conversation)) {
     const continuation = await processarContinuacaoWhatsappSite({
       sessionId,
@@ -591,7 +592,7 @@ app.post('/atendimento/site/mensagem', async (req, res) => {
   const retryingUnansweredPhone = previousLastFrom === "client"
     && isSitePhonePrompt(priorPhonePrompt)
     && normalizeSiteChatPhone(mensagem) === contactPhone;
-  const identity = siteVisitorIdentityDecision({
+  const identity = collectingReservationIdentity ? { reply: "", step: null, pendingRequest: "" } : siteVisitorIdentityDecision({
     name: contactName,
     phone: contactPhone,
     hadName: Boolean(previousName),
@@ -650,7 +651,7 @@ app.post('/atendimento/site/mensagem', async (req, res) => {
   const response = await requestAgentService("ai", "/ask", {
     method: "POST",
     body: {
-      pergunta: identity.pendingRequest || mensagem,
+      pergunta: consultaCpf ? `Quero consultar os detalhes da minha reserva. ${mensagem}` : identity.pendingRequest || mensagem,
       session_id: sessionId,
       mode: "site",
       remarcacao_pendente: reschedulingContext.pendente === true,

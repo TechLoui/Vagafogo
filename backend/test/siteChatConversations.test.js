@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { isSiteNamePrompt, isSitePhonePrompt, nameFromSiteMessage, normalizeSiteVisitorName, pendingSiteVisitorRequest, siteVisitorIdentityDecision } = require("../dist/services/siteChatIdentity");
+const { consultaCpfNoChatSite, isSiteNamePrompt, isSitePhonePrompt, nameFromSiteMessage, normalizeSiteVisitorName, pendingSiteVisitorRequest, siteVisitorIdentityDecision } = require("../dist/services/siteChatIdentity");
 const { estadoRetomadaSite } = require("../dist/services/siteBookingFollowups");
 const { recusouRetomadaSite, aceitouRetomadaSite, encerrouOuAdiouRetomadaSite, politicaContatoRetomadaSite } = require("../dist/services/siteFollowupContactPolicy");
 
@@ -22,6 +22,15 @@ const {
   preservarEntregaRetomadaSite,
   suspenderRetomadaComercialSite,
 } = require("../dist/services/siteChatConversations");
+
+test("consulta por CPF passa pelo chat sem acionar a identificação comercial", () => {
+  const question = { from: "client", text: "Quero os detalhes da minha reserva" };
+  assert.equal(consultaCpfNoChatSite(question.text, []), true);
+  assert.equal(consultaCpfNoChatSite("CPF: 529.982.247-25", [question, { from: "bot", text: "Vou ajudar. Como posso chamar você?" }]), true);
+  assert.equal(consultaCpfNoChatSite("529.982.247-25", [question, { from: "bot", text: "Para consultar sua reserva, informe o CPF do titular." }]), true);
+  assert.equal(consultaCpfNoChatSite("Quero confirmar disponibilidade para uma reserva", []), false);
+  assert.equal(consultaCpfNoChatSite("Quero fazer uma nova reserva", [question]), false);
+});
 
 test("confirmação assíncrona de remarcação chega ao polling sem repetir resposta normal do bot", () => {
   const now = Date.now();
