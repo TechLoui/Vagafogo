@@ -4,6 +4,7 @@ import { obterStorageBucketAdmin } from "./firebaseAdmin";
 import { requestAgentService } from "./agentGateway";
 import { classificarDataDisparo, normalizarDataDisparo } from "./whatsappDispatchDate";
 import { variarMensagemAutomatica } from "./whatsappMessageVariation";
+import { removerCodigoConfirmacao } from "./mensagemReserva";
 
 type WhatsappStatus =
   | "idle"
@@ -320,9 +321,9 @@ export async function prepararConfirmacaoWhatsapp(
   if (!telefone) return { enviado: false, motivo: "telefone_invalido" };
   const template = String(config.mensagemConfirmacaoAutomatica || TEMPLATE_CONFIRMACAO_PADRAO).trim();
   if (!template) return { enviado: false, motivo: "mensagem_vazia", telefone };
-  const mensagem = variarMensagemAutomatica(incluirLocalizacaoConfirmacao(
-    montarMensagem(template, { ...reserva, id: reservaId }),
-  ), "confirmacao", reservaId);
+  const texto = removerCodigoConfirmacao(montarMensagem(template, reserva), reservaId)
+    || montarMensagem(TEMPLATE_CONFIRMACAO_PADRAO, reserva);
+  const mensagem = variarMensagemAutomatica(incluirLocalizacaoConfirmacao(texto), "confirmacao", reservaId);
   return { enviado: true, telefone, mensagem };
 }
 

@@ -73,3 +73,14 @@ test("confirmacao migra automaticamente a localizacao antiga para a oficial", as
   assert.doesNotMatch(result.mensagem, /maps\.google\.com/);
   assert.match(result.mensagem, /maps\.app\.goo\.gl\/47wbDVWwAHQuKho86/);
 });
+
+test("confirmacao de modelo antigo orienta consulta pelo CPF e omite o código no texto e no link", async () => {
+  const id = "49f34c19-0f13-4505-b261-e55c77a2de38";
+  const result = await prepararConfirmacaoWhatsapp(id, { telefone: "5562999999999" }, {
+    confirmacaoAutomaticaAtiva: true,
+    mensagemConfirmacaoAutomatica: `Reserva confirmada!\nCódigo da reserva: {codigoReserva}\nConsulte pelo código no site.\nhttps://vagafogo.com.br/minha-reserva?codigo=${id}`,
+  });
+  assert.match(result.mensagem, /Reserva confirmada!/);
+  assert.match(result.mensagem, /pelo CPF do titular/);
+  assert.doesNotMatch(result.mensagem, /código|codigo=|49f34c19/i);
+});

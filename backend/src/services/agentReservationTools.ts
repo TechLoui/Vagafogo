@@ -4,6 +4,7 @@ import { obterFirestoreAdmin } from "./firebaseAdmin";
 import { normalizarStatusReserva, reservaContaParaOcupacao, reservaEstaConfirmada } from "./reservaStatus";
 import { classeInfantil, mapaIdadesInteiras, regraIdade, validarIdadesPorTipo } from "./reservaIdades";
 import { validateAffiliateContext } from "./affiliatesReferral";
+import { cpfDoTitular, localizarReservasPorCpf, normalizarCpfConsulta } from "./publicBookingData";
 
 type AgentAvailabilityInput = {
   tipoOferta?: unknown;
@@ -225,63 +226,61 @@ export const canonicalLeadPhone = (value: unknown) => {
 };
 
 export const reservaClientePodeConsultar = (
-  reserva: { cpf?: unknown; telefone?: unknown },
+  reserva: { cpf?: unknown; CPF?: unknown; telefone?: unknown; Telefone?: unknown },
   input: { cpf?: unknown; telefone?: unknown; canal?: unknown },
 ) => {
   if (input.canal === "site") {
     const cpf = String(input.cpf ?? "").replace(/\D/g, "");
     return cpfValidoParaReservaAgente(cpf)
-      && String(reserva.cpf ?? "").replace(/\D/g, "") === cpf;
+      && cpfDoTitular(reserva) === cpf;
   }
   const phone = canonicalLeadPhone(input.telefone);
-  return Boolean(phone) && leadPhoneVariants(reserva.telefone).includes(phone);
+  return Boolean(phone) && leadPhoneVariants(reserva.telefone ?? reserva.Telefone).includes(phone);
 };
 
 export const consultarReservaClienteAgente = async (input: {
-  codigo?: unknown;
+  reservaId?: unknown;
   telefone?: unknown;
   cpf?: unknown;
   canal?: unknown;
 }) => {
-  const codigo = typeof input.codigo === "string" ? input.codigo.trim() : "";
   const canal = clean(input.canal, 20);
   const phone = canonicalLeadPhone(input.telefone);
-  const cpf = String(input.cpf ?? "").replace(/\D/g, "");
-  if (canal === "site" && !cpfValidoParaReservaAgente(cpf)) {
+  const cpf = normalizarCpfConsulta(input.cpf);
+  // Retomada do pós-pagamento pelo rascunho do agente, com vínculo conferido no servidor.
+  if (typeof input.reservaId === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(input.reservaId)) {
+    const db = obterFirestoreAdmin();
+    if (!db) throw new Error("FIREBASE_ADMIN_UNAVAILABLE");
+    const reserva = (await db.collection("reservas").doc(input.reservaId).get()).data();
+    return { confirmada: Boolean(reserva && reservaEstaConfirmada(reserva)
+      && reservaClientePodeConsultar(reserva, { canal: "whatsapp", telefone: phone })
+      && (canal === "whatsapp" || (canal === "site" && reservaClientePodeConsultar(reserva, { canal, cpf })))) };
+  }
+  if (!cpfValidoParaReservaAgente(cpf)) {
     return { encontrada: false, motivo: "cpf_necessario" };
   }
-  const codigoValido = canal === "site"
-    ? /^[A-Za-z0-9_-]{20,128}$/.test(codigo)
-    : /^[A-Za-z0-9_-]{8,100}$/.test(codigo);
-  if (!codigoValido) {
-    return { encontrada: false, motivo: "codigo_invalido" };
-  }
-  if (canal !== "site" && !phone) return { encontrada: false, motivo: "telefone_indisponivel" };
+  if (canal !== "site" && (canal !== "whatsapp" || !phone)) return { encontrada: false, motivo: "telefone_indisponivel" };
   const db = obterFirestoreAdmin();
   if (!db) throw new Error("FIREBASE_ADMIN_UNAVAILABLE");
   const resumir = (reserva: FirebaseFirestore.DocumentData) => {
-    const status = normalizarStatusReserva(reserva.status);
-    const situacao = reservaEstaConfirmada(reserva)
+    const status = normalizarStatusReserva(reserva.status ?? reserva.Status);
+    const situacao = reservaEstaConfirmada({ ...reserva, status })
       ? "confirmada"
       : /cancel|estorn|refund/.test(status) ? "cancelada"
         : /aguard|pending|process|analise|pre.?reserva/.test(status) ? "aguardando_pagamento"
           : "nao_confirmada";
     return {
       situacao,
-      atividade: clean(reserva.atividade, 180),
-      data: clean(reserva.data, 20),
-      horario: clean(reserva.horario, 20),
-      participantes: Number.isFinite(Number(reserva.participantes)) ? Number(reserva.participantes) : null,
+      atividade: clean(reserva.atividade ?? reserva.Atividade, 180),
+      data: clean(reserva.data ?? reserva.Data, 20),
+      horario: clean(reserva.horario ?? reserva.Horario, 20),
+      participantes: Number.isFinite(Number(reserva.participantes ?? reserva.Participantes)) ? Number(reserva.participantes ?? reserva.Participantes) : null,
     };
   };
-  const snapshot = await db.collection("reservas").doc(codigo).get();
-  if (!snapshot.exists) return { encontrada: false, motivo: "nao_localizada" };
-  const reserva = snapshot.data() ?? {};
-  if (!reservaClientePodeConsultar(reserva, { canal, cpf, telefone: phone })) {
-    return { encontrada: false, motivo: "nao_localizada" };
-  }
-  if (canal === "site") return { encontrada: true, reservas: [resumir(reserva)], maisReservas: false };
-  return { encontrada: true, codigo, ...resumir(reserva) };
+  const reservas = (await localizarReservasPorCpf(cpf, db)).map(([, reserva]) => reserva)
+    .filter(reserva => reservaClientePodeConsultar(reserva, { canal, cpf, telefone: phone }));
+  if (!reservas.length) return { encontrada: false, motivo: "nao_localizada" };
+  return { encontrada: true, reservas: reservas.slice(0, 5).map(resumir), maisReservas: canal === "site" && reservas.length > 5 };
 };
 
 const agentLeadStageRank: Record<string, number> = {

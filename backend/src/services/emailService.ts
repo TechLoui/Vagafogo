@@ -3,6 +3,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { existsSync, readFileSync } from "fs";
 import path from "path";
 import { db } from "./firebase";
+import { removerCodigoConfirmacao } from "./mensagemReserva";
 
 export type EmailConfirmacaoPayload = {
   codigoReserva?: string;
@@ -438,7 +439,6 @@ function formatCurrency(valor: number | null | undefined) {
 
 function montarDadosEmail(payload: EmailConfirmacaoPayload) {
   return {
-    codigoReserva: payload.codigoReserva ?? "",
     nome: payload.nome ?? "",
     datareserva: formatarDataReserva(payload.data),
     data: formatarDataReserva(payload.data),
@@ -455,17 +455,6 @@ function aplicarTemplate(template: string, dados: Record<string, string>) {
     const valor = dados[chave];
     return valor !== undefined ? valor : match;
   });
-}
-
-function removerCodigoConfirmacao(texto: string, codigoReserva?: string) {
-  const referencias = ["\\{\\{?\\s*codigoReserva\\s*\\}\\}?"];
-  if (codigoReserva?.trim()) referencias.push(escapeRegExp(codigoReserva.trim()));
-  const referencia = `(?:${referencias.join("|")})`;
-  return texto
-    .replace(new RegExp(`^[\\t ]*(?:[*•-]\\s*)?c[oó]digo(?:\\s+da\\s+reserva)?\\s*[:#-]?\\s*${referencia}[\\t ]*[.!]?[\\t ]*(?:\\r?\\n|$)`, "gmi"), "")
-    .replace(new RegExp(referencia, "gi"), "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
 }
 
 async function obterConfigEmail(): Promise<EmailConfig> {

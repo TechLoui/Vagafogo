@@ -591,9 +591,6 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
   const journeyStartedRef = useRef(false);
   const journeyLatestPayloadRef = useRef<EventoJornadaReserva | null>(null);
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
-  const [codigoReservaConsulta, setCodigoReservaConsulta] = useState(initialAgentCheckout?.reservaId ?? "");
-  const consultaReservaHref = codigoReservaConsulta
-    ? `/minha-reserva?codigo=${encodeURIComponent(codigoReservaConsulta)}` : '/minha-reserva';
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamento>("PIX");
   const [modalReembolsoAberto, setModalReembolsoAberto] = useState<boolean>(false);
   const [confirmacaoJuntarMesa, setConfirmacaoJuntarMesa] = useState<{
@@ -729,7 +726,6 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
     setEtapa(0);
     setSelectedPackages([]);
     setNome("");
-    setCodigoReservaConsulta("");
     setEmail("");
     setTelefone("");
     setWhatsappMarketingOptIn(false);
@@ -3115,7 +3111,6 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
       }
 
       if (resposta?.status === 'ok') {
-        if (typeof resposta.reservaId === 'string') setCodigoReservaConsulta(resposta.reservaId);
 
 
 
@@ -5282,7 +5277,6 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
                   <p className="mt-2 text-xs leading-relaxed text-slate-600 sm:text-sm">
                     A confirmação foi enviada para <strong className="text-[#8B4F23]">{email}</strong>.
                   </p>
-                  {codigoReservaConsulta && <p className="mt-2 break-all text-[10px] text-slate-500">Código da reserva: <span className="select-all font-mono">{codigoReservaConsulta}</span></p>}
                 </div>
 
                 <div className="relative min-w-0">
@@ -5308,7 +5302,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
                   )}
 
                   <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                    <a href={consultaReservaHref} className="inline-flex items-center justify-center rounded-xl bg-[#8B4F23] px-4 py-2.5 text-sm font-semibold text-white shadow-md transition hover:bg-[#A05D2B]">
+                    <a href="/minha-reserva" className="inline-flex items-center justify-center rounded-xl bg-[#8B4F23] px-4 py-2.5 text-sm font-semibold text-white shadow-md transition hover:bg-[#A05D2B]">
                       Consultar reserva
                     </a>
                     <button type="button" onClick={resetFormulario} className="rounded-xl border border-[#8B4F23]/20 bg-white px-4 py-2.5 text-sm font-semibold text-[#8B4F23] transition hover:bg-[#8B4F23]/5">
@@ -5361,9 +5355,8 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
                     </>
                   )}
                   {expirationDate && <p className="mt-2 text-center text-[10px] text-white/60">Válido até {new Date(expirationDate).toLocaleString("pt-BR")}</p>}
-                  {codigoReservaConsulta && <p className="mt-2 break-all text-[10px] text-white/75">Código da reserva: <span className="select-all font-mono">{codigoReservaConsulta}</span></p>}
                   <div className="mt-2 grid grid-cols-2 gap-2 sm:mt-3">
-                    <a href={consultaReservaHref} className="rounded-xl bg-[#E0B13C] px-2 py-2.5 text-center text-xs font-bold text-[#2D1E0F] transition hover:bg-[#efc859] sm:px-4 sm:text-sm">Consultar reserva</a>
+                    <a href="/minha-reserva" className="rounded-xl bg-[#E0B13C] px-2 py-2.5 text-center text-xs font-bold text-[#2D1E0F] transition hover:bg-[#efc859] sm:px-4 sm:text-sm">Consultar reserva</a>
                     <button type="button" onClick={resetFormulario} className="rounded-xl border border-white/25 bg-white/10 px-2 py-2.5 text-xs font-semibold text-white transition hover:bg-white/15 sm:px-4 sm:text-sm">Nova reserva</button>
                   </div>
                 </div>
@@ -5383,10 +5376,9 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
                     {cartaoResultado.status === "processing" ? "Estamos processando" : cartaoResultado.solicitarNovoLink ? "Solicite um novo link" : cartaoResultado.status === "error" ? "Revise os dados do cartão" : "Confirmação em andamento"}
                   </h3>
                   <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-600">{cartaoResultado.message}</p>
-                  {codigoReservaConsulta && <p className="mt-2 break-all text-[10px] text-slate-500">Código da reserva: <span className="select-all font-mono">{codigoReservaConsulta}</span></p>}
                   <div className="mx-auto mt-4 grid max-w-sm gap-2 sm:grid-cols-2">
                     {["pending", "retry"].includes(cartaoResultado.status) && (
-                      <a href={consultaReservaHref} className="rounded-xl bg-[#8B4F23] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#A05D2B]">Consultar reserva</a>
+                      <a href="/minha-reserva" className="rounded-xl bg-[#8B4F23] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-[#A05D2B]">Consultar reserva</a>
                     )}
                     {cartaoResultado.solicitarNovoLink ? (
                       <a

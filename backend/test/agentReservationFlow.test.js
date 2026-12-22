@@ -40,60 +40,67 @@ const mockLookup = (t, records = {}) => {
   t.mock.method(firebaseAdmin, "obterFirestoreAdmin", () => ({
     collection: (name) => {
       assert.equal(name, "reservas");
-      // No where()/list API: lookup must read only the supplied document code.
-      return { doc: (code) => ({ get: async () => {
-        reads.push(code);
-        return { exists: Object.hasOwn(records, code), data: () => records[code] };
-      } }) };
+      return {
+        where: (field, operator, value) => ({ get: async () => {
+          assert.ok(["cpf", "CPF"].includes(field));
+          assert.equal(operator, "==");
+          reads.push({ field, value });
+          return { docs: Object.entries(records).filter(([, row]) => row[field] === value)
+            .map(([id, row]) => ({ id, data: () => row })) };
+        } }),
+        doc: (id) => ({ get: async () => ({ data: () => records[id] }) }),
+      };
     },
   }));
   return reads;
 };
-const BOOKING_CODE = "d65f6a92-03b6-4d11-a649-b74bd0efeb98";
+const RESERVATION_ID = "d65f6a92-03b6-4d11-a649-b74bd0efeb98";
+const customerReservation = { cpf: "529.982.247-25", telefone: "+55 (62) 99222-5471", atividade: "Brunch",
+  horario: "11:00", data: "2099-01-01", status: "pago", participantes: 2, nome: "PRIVATE NAME", email: "PRIVATE EMAIL" };
 
-test("site never consults customer history with only CPF or CPF plus known phone", async (t) => {
-  const reads = mockLookup(t);
-  for (const codigo of [undefined, "short", "A".repeat(129), BOOKING_CODE + "/nested"]) {
-    assert.deepEqual(await consultarReservaClienteAgente({ canal: "site", cpf: "52998224725", telefone: "5562999991234", codigo }),
-      { encontrada: false, motivo: "codigo_invalido" });
-  }
-  assert.deepEqual(reads, []);
-});
-
-test("site requires matching CPF and unpredictable code, and returns only that reservation", async (t) => {
-  const record = { cpf: "529.982.247-25", data: "2099-01-01", status: "pago", atividade: "Brunch", horario: "11:00", participantes: 2,
-    nome: "PRIVATE NAME", email: "PRIVATE EMAIL", telefone: "PRIVATE PHONE", commercialAttribution: { partnerId: "PRIVATE PARTNER" } };
-  const reads = mockLookup(t, { [BOOKING_CODE]: record, otherCustomerBooking: { ...record, data: "2099-12-31" } });
-  const result = await consultarReservaClienteAgente({ canal: "site", cpf: "52998224725", codigo: BOOKING_CODE });
+test("CPF do titular localiza reservas do site sem expor identificadores ou contatos", async (t) => {
+  const reads = mockLookup(t, {
+    [RESERVATION_ID]: customerReservation,
+    legacy: { ...customerReservation, cpf: undefined, CPF: "52998224725", data: "2099-01-03" },
+    unrelated: { ...customerReservation, cpf: "11144477735", data: "2099-01-02" },
+  });
+  const result = await consultarReservaClienteAgente({ canal: "site", cpf: "52998224725" });
   assert.equal(result.encontrada, true);
-  assert.equal(result.reservas.length, 1);
-  assert.equal(result.maisReservas, false);
-  assert.equal(result.reservas[0].data, "2099-01-01");
-  assert.doesNotMatch(JSON.stringify(result), /PRIVATE|cpf|email|telefone|partnerId/);
-  assert.deepEqual(reads, [BOOKING_CODE]);
-  const mismatch = await consultarReservaClienteAgente({ canal: "site", cpf: "11144477735", codigo: BOOKING_CODE });
-  const absent = await consultarReservaClienteAgente({ canal: "site", cpf: "52998224725", codigo: "B".repeat(20) });
-  assert.deepEqual(mismatch, { encontrada: false, motivo: "nao_localizada" });
-  assert.deepEqual(absent, mismatch);
+  assert.deepEqual(result.reservas.map(item => item.data), ["2099-01-03", "2099-01-01"]);
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE|cpf|email|telefone|codigo|reservaId|d65f6a92/);
+  assert.equal(reads.length, 4);
 });
 
-test("site does not read any reservation when CPF is absent or invalid even with a valid code", async (t) => {
+test("consulta de detalhes não consulta o banco quando o CPF é ausente ou inválido", async (t) => {
   const reads = mockLookup(t);
-  for (const cpf of [undefined, "11111111111", "123"]) {
-    assert.deepEqual(await consultarReservaClienteAgente({ canal: "site", cpf, codigo: BOOKING_CODE }),
+  for (const canal of ["site", "whatsapp"]) for (const cpf of [undefined, "11111111111", "123"]) {
+    assert.deepEqual(await consultarReservaClienteAgente({ canal, cpf, telefone: "556292225471" }),
       { encontrada: false, motivo: "cpf_necessario" });
   }
   assert.deepEqual(reads, []);
 });
 
-test("WhatsApp keeps document code plus verified phone, never listing history", async (t) => {
-  const reads = mockLookup(t, { [BOOKING_CODE]: { telefone: "+55 (62) 99222-5471", status: "pago", atividade: "Brunch", data: "2099-01-01" } });
-  const found = await consultarReservaClienteAgente({ canal: "whatsapp", codigo: BOOKING_CODE, telefone: "556292225471" });
-  assert.equal(found.encontrada, true);
-  assert.equal(found.codigo, BOOKING_CODE);
-  assert.deepEqual(await consultarReservaClienteAgente({ canal: "whatsapp", codigo: BOOKING_CODE, telefone: "5562999999999" }),
+test("WhatsApp cruza o CPF com o número da conversa", async (t) => {
+  mockLookup(t, {
+    [RESERVATION_ID]: customerReservation,
+    otherPhone: { ...customerReservation, telefone: "5562987654321", data: "2099-01-03" },
+  });
+  const input = { canal: "whatsapp", cpf: "52998224725" };
+  const found = await consultarReservaClienteAgente({ ...input, telefone: "556292225471" });
+  assert.deepEqual(found.reservas.map(item => item.data), ["2099-01-01"]);
+  assert.deepEqual(await consultarReservaClienteAgente({ ...input, telefone: "5562999999999" }),
     { encontrada: false, motivo: "nao_localizada" });
-  assert.deepEqual(reads, [BOOKING_CODE, BOOKING_CODE]);
+  assert.deepEqual(await consultarReservaClienteAgente({ ...input, cpf: "11144477735", telefone: "556292225471" }),
+    { encontrada: false, motivo: "nao_localizada" });
+});
+
+test("o vínculo interno da confirmação oficial continua exigindo uma reserva paga e o mesmo telefone", async (t) => {
+  mockLookup(t, { [RESERVATION_ID]: customerReservation, pending: { ...customerReservation, status: "pendente" } });
+  const input = { canal: "whatsapp", telefone: "556292225471", reservaId: RESERVATION_ID };
+  assert.deepEqual(await consultarReservaClienteAgente(input), { confirmada: true });
+  assert.deepEqual(await consultarReservaClienteAgente({ ...input, telefone: "5562999999999" }), { confirmada: false });
+  assert.deepEqual(await consultarReservaClienteAgente({ ...input, reservaId: "pendente123" }), { confirmada: false });
+  assert.deepEqual(await consultarReservaClienteAgente({ ...input, canal: "site" }), { confirmada: false });
 });
 
 test("rascunhos do site sao separados por atendimento, sem alterar o do WhatsApp", () => {

@@ -89,7 +89,7 @@ const scenario = () => {
     send: async (phone, text, requestId, name, options) => { sent.push({ phone, text, requestId, name, options }); return { enviado: true, messageId: `message-${sent.length}` }; },
     siteMessage: async (sessionId, message) => { site.push({ sessionId, ...message }); },
   };
-  const input = (overrides = {}) => ({ sessionId: `whatsapp_${PHONE}`, telefone: PHONE, canal: "whatsapp", codigo: RESERVATION, novaData: "2026-11-02", novoHorario: "11:00", ...overrides });
+  const input = (overrides = {}) => ({ sessionId: `whatsapp_${PHONE}`, telefone: PHONE, canal: "whatsapp", cpf: base.cpf, novaData: "2026-11-02", novoHorario: "11:00", ...overrides });
   const decide = (text, source = `owner:${text}`, extra = {}) => decidirRemarcacaoReserva({ telefoneOperador: OWNER, mensagem: text, sourceMessageId: source, ...extra }, deps);
   return { ...memory, deps, sent, site, input, decide, applications: () => applications, advance: (ms) => { now += ms; } };
 };
@@ -158,9 +158,9 @@ test("pedido repetido deduplica e novo alvo invalida o código anterior", async 
 
 test("duas reservas exigem código ou resposta citada; 1 solto não escolhe cliente", async () => {
   const fixture = scenario();
-  fixture.seed("reservas", "reservation-0002", { ...base, nome: "Segundo Cliente" });
-  const first = await solicitarRemarcacaoReserva(fixture.input(), fixture.deps);
-  const second = await solicitarRemarcacaoReserva(fixture.input({ codigo: "reservation-0002" }), fixture.deps);
+  fixture.seed("reservas", "reservation-0002", { ...base, nome: "Segundo Cliente", data: "2026-11-05" });
+  const first = await solicitarRemarcacaoReserva(fixture.input({ dataAtual: base.data }), fixture.deps);
+  const second = await solicitarRemarcacaoReserva(fixture.input({ dataAtual: "2026-11-05", novaData: "2026-11-06" }), fixture.deps);
   assert.match((await fixture.decide("1", "ambiguous")).resposta, /mais de um pedido/);
   assert.equal(fixture.applications(), 0);
   await processarNotificacaoRemarcacao(first.solicitacaoId, fixture.deps);
@@ -173,9 +173,9 @@ test("duas reservas exigem código ou resposta citada; 1 solto não escolhe clie
 
 test("código da mensagem citada identifica o pedido quando o id de envio se perdeu", async () => {
   const fixture = scenario();
-  fixture.seed("reservas", "reservation-0002", { ...base, nome: "Segundo Cliente" });
-  const first = await solicitarRemarcacaoReserva(fixture.input(), fixture.deps);
-  const second = await solicitarRemarcacaoReserva(fixture.input({ codigo: "reservation-0002" }), fixture.deps);
+  fixture.seed("reservas", "reservation-0002", { ...base, nome: "Segundo Cliente", data: "2026-11-05" });
+  const first = await solicitarRemarcacaoReserva(fixture.input({ dataAtual: base.data }), fixture.deps);
+  const second = await solicitarRemarcacaoReserva(fixture.input({ dataAtual: "2026-11-05", novaData: "2026-11-06" }), fixture.deps);
   await fixture.decide("1", "quote-code", { quotedMessageId: "unknown-after-timeout", quotedRequestCode: first.codigoSolicitacao });
   assert.equal(fixture.value(RESCHEDULE_REQUESTS, first.solicitacaoId).status, "approved");
   assert.equal(fixture.value(RESCHEDULE_REQUESTS, second.solicitacaoId).status, "awaiting_owner");
@@ -260,9 +260,9 @@ test("falha de commit não confirma aprovação nem grava parte da remarcação"
 
 test("coleta e contexto sobrevivem sem estado local e conferem titularidade", async () => {
   const fixture = scenario();
-  const noId = fixture.input({ codigo: undefined, reservaId: RESERVATION, novaData: undefined, novoHorario: undefined });
-  assert.equal((await solicitarRemarcacaoReserva(noId, fixture.deps)).proximoCampo, "codigo");
-  const found = await solicitarRemarcacaoReserva({ ...noId, codigo: RESERVATION, mensagemCliente: "Quero alterar o horário" }, fixture.deps);
+  const noId = fixture.input({ cpf: undefined, novaData: undefined, novoHorario: undefined });
+  assert.equal((await solicitarRemarcacaoReserva(noId, fixture.deps)).proximoCampo, "cpf");
+  const found = await solicitarRemarcacaoReserva({ ...noId, cpf: base.cpf, mensagemCliente: "Quero alterar o horário" }, fixture.deps);
   assert.equal(found.proximoCampo, "novoHorario");
   const context = await obterContextoRemarcacao({ sessionId: noId.sessionId, telefone: PHONE }, { ...fixture.deps });
   assert.equal(context.pendente, true);
@@ -275,34 +275,34 @@ test("coleta e contexto sobrevivem sem estado local e conferem titularidade", as
   assert.equal(hourOnly.status, "aguardando_autorizacao");
   assert.equal(fixture.value(RESCHEDULE_REQUESTS, hourOnly.solicitacaoId).depois.data, base.data);
   const foreign = await solicitarRemarcacaoReserva(fixture.input({ telefone: "5561999000000", sessionId: "whatsapp_5561999000000" }), fixture.deps);
-  assert.equal(foreign.proximoCampo, "codigo");
+  assert.equal(foreign.proximoCampo, "cpf");
 });
 
 test("outra reserva no mesmo atendimento não reutiliza alvo nem status anterior", async () => {
   const fixture = scenario();
   fixture.seed("reservas", "reservation-0002", { ...base, data: "2026-11-10" });
-  await solicitarRemarcacaoReserva(fixture.input(), fixture.deps);
+  await solicitarRemarcacaoReserva(fixture.input({ dataAtual: base.data }), fixture.deps);
   await fixture.decide("1");
-  const other = await solicitarRemarcacaoReserva(fixture.input({ codigo: "reservation-0002", novaData: undefined, novoHorario: undefined }), fixture.deps);
+  const other = await solicitarRemarcacaoReserva(fixture.input({ dataAtual: "2026-11-10", novaData: undefined, novoHorario: undefined }), fixture.deps);
   assert.equal(other.status, "dados_pendentes");
   assert.equal(other.proximoCampo, "novaData");
   assert.doesNotMatch(other.resposta, /foi remarcada|aguarda autorização/);
 });
 
-test("data atual e código recebidos antes do CPF são preservados na coleta do site", async () => {
+test("data atual recebida antes do CPF é preservada na coleta do site", async () => {
   const fixture = scenario();
   const code = "bcb1ee8d-a775-4c18-8143-26361cd93455";
   fixture.seed("reservas", code, { ...base, data: "2026-11-10" });
-  const input = fixture.input({ canal: "site", sessionId: "site_rescheduling_selection_123", codigo: code, dataAtual: "2026-11-10", cpf: undefined });
+  const input = fixture.input({ canal: "site", sessionId: "site_rescheduling_selection_123", dataAtual: "2026-11-10", cpf: undefined });
   assert.equal((await solicitarRemarcacaoReserva(input, fixture.deps)).proximoCampo, "cpf");
-  const result = await solicitarRemarcacaoReserva({ ...input, codigo: undefined, dataAtual: undefined, cpf: base.cpf, novaData: undefined, novoHorario: undefined }, fixture.deps);
+  const result = await solicitarRemarcacaoReserva({ ...input, dataAtual: undefined, cpf: base.cpf, novaData: undefined, novoHorario: undefined }, fixture.deps);
   assert.equal(result.status, "aguardando_autorizacao");
   assert.equal(fixture.value(RESCHEDULE_REQUESTS, result.solicitacaoId).reservaId, code);
 });
 
-test("site localiza por código e CPF e recebe resultado assíncrono sem expor CPF ao Uirá", async () => {
+test("site localiza por CPF e recebe resultado assíncrono sem expor CPF ao Uirá", async () => {
   const fixture = scenario();
-  const request = await solicitarRemarcacaoReserva(fixture.input({ canal: "site", sessionId: "site_rescheduling_test_12345", codigo: RESERVATION, cpf: base.cpf }), fixture.deps);
+  const request = await solicitarRemarcacaoReserva(fixture.input({ canal: "site", sessionId: "site_rescheduling_test_12345", cpf: base.cpf }), fixture.deps);
   assert.equal(request.status, "aguardando_autorizacao");
   assert.doesNotMatch(mensagemAutorizacaoRemarcacao(fixture.value(RESCHEDULE_REQUESTS, request.solicitacaoId)), /52998224725/);
   await processarNotificacaoRemarcacao(request.solicitacaoId, fixture.deps);
@@ -337,7 +337,7 @@ test("pedido expirado não altera reserva nem é aprovado por resposta tardia", 
 test("negação de remarcação iniciada no site comunica WhatsApp do titular e mantém reserva", async () => {
   const fixture = scenario();
   const sessionId = "site_rescheduling_rejected_12345";
-  const request = await solicitarRemarcacaoReserva(fixture.input({ canal: "site", sessionId, codigo: RESERVATION, cpf: base.cpf }), fixture.deps);
+  const request = await solicitarRemarcacaoReserva(fixture.input({ canal: "site", sessionId, cpf: base.cpf }), fixture.deps);
   await processarNotificacaoRemarcacao(request.solicitacaoId, fixture.deps);
   assert.equal(fixture.sent[0].phone, OWNER);
   assert.deepEqual(fixture.sent[0].options.siteSessionIds, [sessionId]);
@@ -353,18 +353,16 @@ test("negação de remarcação iniciada no site comunica WhatsApp do titular e 
   assert.match(fixture.site[0].text, /não foi autorizada/);
 });
 
-test("retomada legada pelo site preserva alvo enquanto coleta código e CPF", async () => {
+test("retomada legada pelo site preserva alvo enquanto coleta CPF", async () => {
   const fixture = scenario();
   const input = { canal: "site", sessionId: "site_legacy_reschedule_intake_123", telefone: PHONE,
     ...alvoRemarcacaoLegadaSite("Quero alterar a data da minha reserva para 03/11/2026 às 11h") };
   const collecting = await solicitarRemarcacaoReserva(input, fixture.deps);
-  assert.equal(collecting.proximoCampo, "codigo");
+  assert.equal(collecting.proximoCampo, "cpf");
   const context = await obterContextoRemarcacao(input, fixture.deps);
   assert.equal(context.pendente, true);
-  assert.equal(context.contexto.proximoCampo, "codigo");
-  const onlyCpf = await solicitarRemarcacaoReserva({ canal: "site", sessionId: input.sessionId, telefone: PHONE, cpf: base.cpf }, fixture.deps);
-  assert.equal(onlyCpf.proximoCampo, "codigo");
-  const request = await solicitarRemarcacaoReserva({ canal: "site", sessionId: input.sessionId, telefone: PHONE, codigo: RESERVATION }, fixture.deps);
+  assert.equal(context.contexto.proximoCampo, "cpf");
+  const request = await solicitarRemarcacaoReserva({ canal: "site", sessionId: input.sessionId, telefone: PHONE, cpf: base.cpf }, fixture.deps);
   assert.equal(request.status, "aguardando_autorizacao");
   const saved = fixture.value(RESCHEDULE_REQUESTS, request.solicitacaoId);
   assert.equal(saved.depois.data, "2026-11-03");
@@ -373,27 +371,37 @@ test("retomada legada pelo site preserva alvo enquanto coleta código e CPF", as
   assert.deepEqual(fixture.value("reservas", RESERVATION), base);
 });
 
-test("CPF e telefone conhecidos não consultam reservas nem restauram pedido legado sem código", async () => {
+test("um rascunho legado sem consulta autorizada pede CPF novamente antes de revelar pedido", async () => {
   const fixture = scenario();
   const sessionId = "site_private_rescheduling_legacy_123";
   const intakeId = createHash("sha256").update(sessionId).digest("hex");
   fixture.seed("crm_agent_reschedule_intakes", intakeId, {
     sessionId, requesterPhone: PHONE, channel: "site", expiresAt: new Date("2099-01-01"),
     cpfDigest: createHash("sha256").update(base.cpf).digest("hex"), candidateIds: [RESERVATION],
-    reservaId: RESERVATION, requestId: "legacy-private-request", novaData: "2026-11-03",
+    reservaId: RESERVATION, requestId: "legacy-private-request",
   });
   const originalCollection = fixture.deps.db.collection;
   fixture.deps.db.collection = (name) => {
-    assert.ok(!["reservas", RESCHEDULE_REQUESTS].includes(name), "No reservation/history/request read is permitted without the actual code");
+    assert.ok(!["reservas", RESCHEDULE_REQUESTS].includes(name));
     return originalCollection(name);
   };
-  const input = { canal: "site", sessionId, telefone: PHONE, cpf: base.cpf };
-  assert.equal((await solicitarRemarcacaoReserva(input, fixture.deps)).proximoCampo, "codigo");
-  const context = await obterContextoRemarcacao(input, fixture.deps);
-  assert.equal(context.contexto.proximoCampo, "codigo");
-  assert.equal((await solicitarRemarcacaoReserva({ ...input, consultarPendente: true }, fixture.deps)).proximoCampo, "codigo");
+  const context = await obterContextoRemarcacao({ sessionId, telefone: PHONE }, fixture.deps);
+  assert.equal(context.contexto.proximoCampo, "cpf");
+  assert.doesNotMatch(context.contexto.resposta, /código/i);
   assert.equal(fixture.sent.length, 0);
-  assert.equal(fixture.applications(), 0);
+});
+
+test("quando o mesmo CPF tem duas reservas, escolhe pela data e pelo horário atual", async () => {
+  const fixture = scenario();
+  const second = "segundo-horario";
+  fixture.seed("reservas", second, { ...base, horario: "13:00", horariosPorPacote: { brunch: "13:00" } });
+  const input = fixture.input();
+  assert.equal((await solicitarRemarcacaoReserva(input, fixture.deps)).proximoCampo, "reserva");
+  const followUp = { canal: input.canal, sessionId: input.sessionId, telefone: input.telefone };
+  assert.equal((await solicitarRemarcacaoReserva({ ...followUp, dataAtual: base.data }, fixture.deps)).proximoCampo, "horarioAtual");
+  const request = await solicitarRemarcacaoReserva({ ...followUp, horarioAtual: "13:00" }, fixture.deps);
+  assert.equal(request.status, "aguardando_autorizacao");
+  assert.equal(fixture.value(RESCHEDULE_REQUESTS, request.solicitacaoId).reservaId, second);
 });
 
 test("resultado assíncrono usa controle compartilhado atual e não sobrepõe operador ou bloqueio", async () => {

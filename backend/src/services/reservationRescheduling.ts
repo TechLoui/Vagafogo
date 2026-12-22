@@ -1,6 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "crypto";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
-import { canonicalLeadPhone, cpfValidoParaReservaAgente, reservaClientePodeConsultar } from "./agentReservationTools";
+import { canonicalLeadPhone, reservaClientePodeConsultar } from "./agentReservationTools";
+import { cpfConsultaValido, cpfDoTitular, localizarReservasPorCpf, normalizarCpfConsulta } from "./publicBookingData";
+import { reservaEstaConfirmada } from "./reservaStatus";
 import { enviarMensagemTransacionalPeloAgente } from "./agentTransactionalWhatsapp";
 import { registrarResultadoRemarcacaoSite } from "./siteChatConversations";
 import { telefoneDoUira } from "./siteOwnerEscalation";
@@ -33,7 +35,7 @@ type Dependencies = {
 };
 type IntakeInput = {
   sessionId?: unknown; telefone?: unknown; canal?: unknown; nomeContato?: unknown;
-  codigo?: unknown; cpf?: unknown; reservaId?: unknown; dataAtual?: unknown;
+  codigo?: unknown; cpf?: unknown; dataAtual?: unknown; horarioAtual?: unknown;
   novaData?: unknown; novoHorario?: unknown; horariosPorPacote?: unknown;
   consultarPendente?: boolean; mensagemCliente?: unknown;
 };
@@ -75,11 +77,16 @@ const scheduleLabel = (value: Data, names: Data = {}) => {
 const noticePending = () => ({ status: "pending", attempts: 0, nextAttemptAt: 0, sentAt: null });
 type ReschedulingResponse = { status: string; resposta: string; proximoCampo?: string | null; solicitacaoId?: string; [key: string]: unknown };
 const response = (status: string, resposta: string, extra: Data = {}): ReschedulingResponse => ({ status, resposta, ...extra });
-const missingPrompt = (field: string) => field === "cpf" ? "Informe o CPF do titular para eu localizar a reserva."
-  : field === "codigo" ? "Informe o código da reserva para eu localizar o pedido correto."
-    : field === "reserva" ? "Informe a data atual ou o código da reserva que deseja alterar."
-      : field === "novoHorario" ? "Qual o novo horário desejado?"
-        : "Para qual data deseja mudar? Se quiser alterar apenas o horário, informe o novo horário.";
+const missingPrompt = (field: string) => {
+  if (field === "cpf") return "Informe o CPF do titular para eu localizar a reserva.";
+  if (field === "reserva") return "Qual é a data atual da reserva que deseja alterar?";
+  if (field === "horarioAtual") return "Qual é o horário atual da reserva que deseja alterar?";
+  if (field === "novoHorario") return "Qual o novo horário desejado?";
+  return "Para qual data deseja mudar? Se quiser alterar apenas o horário, informe o novo horário.";
+};
+const reservaCorresponde = (reserva: Data, digest: string, channel: string, phone: string) => Boolean(digest)
+  && hash(cpfDoTitular(reserva)) === digest
+  && (channel === "site" || reservaClientePodeConsultar(reserva, { canal: "whatsapp", telefone: phone }));
 const legacyResultText = (request: Data) => `${request.testMode ? "🧪 TESTE ISOLADO — nenhuma reserva real foi alterada.\n" : ""}${request.status === "approved"
   ? `Sua reserva foi remarcada no sistema para ${scheduleLabel(request.depois, request.timeLabels)}. A experiência e os participantes foram mantidos. 🌿`
   : request.status === "rejected"
@@ -113,28 +120,26 @@ export const obterContextoRemarcacao = async (input: { sessionId?: unknown; tele
   if (!snapshot.exists) return { pendente: false };
   const intake = snapshot.data()!;
   if ((intake.requesterPhone && intake.requesterPhone !== phone) || millis(intake.expiresAt) <= (deps.now || Date.now)()) return { pendente: false };
-  if (sessionId.startsWith("site_")) {
-    const code = typeof intake.codigo === "string" ? intake.codigo : "";
-    const pending = (field: string) => ({ pendente: true, contexto: {
-      status: "dados_pendentes", proximoCampo: field, resposta: missingPrompt(field),
-      novaData: intake.novaData || "", novoHorario: intake.novoHorario || "",
-    } });
-    // A legacy CPF-only intake must not restore a reservation or request summary.
-    if (!/^[A-Za-z0-9_-]{20,128}$/.test(code)) return pending("codigo");
-    if (!intake.cpfDigest) return pending("cpf");
-    const reservation = await db.collection("reservas").doc(code).get();
-    if (!reservation.exists || hash(clean(reservation.data()?.cpf).replace(/\D/g, "")) !== intake.cpfDigest) return pending("cpf");
-  }
+  const channel = sessionId.startsWith("site_") ? "site" : "whatsapp";
+  const pending = (field: string) => ({ pendente: true, contexto: {
+    status: "dados_pendentes", proximoCampo: field, resposta: missingPrompt(field),
+    novaData: intake.novaData || "", novoHorario: intake.novoHorario || "",
+  } });
+  const reservationId = intake.cpfConsultado === true ? intake.reservaId : intake.codigo;
   if (intake.requestId) {
+    if (!reservationId) return pending("cpf");
+    const reservation = (await db.collection(deps.testSourceId ? RESCHEDULE_TEST_COLLECTIONS.reservas : "reservas").doc(reservationId).get()).data();
+    const whatsappLegado = channel === "whatsapp" && !intake.cpfDigest && intake.cpfConsultado !== true;
+    if (!reservation || !(whatsappLegado ? reservaClientePodeConsultar(reservation, { canal: channel, telefone: phone })
+      : reservaCorresponde(reservation, intake.cpfDigest, channel, phone))) return pending("cpf");
     const stored = await db.collection(RESCHEDULE_REQUESTS).doc(intake.requestId).get();
     if (stored.exists) {
       const request = { ...stored.data(), id: stored.id } as Data;
-      if (sessionId.startsWith("site_") && request.reservaId !== intake.codigo) return { pendente: false };
+      if (request.reservaId !== reservationId) return { pendente: false };
       return { pendente: request.status === "awaiting_owner", contexto: requestResponse(request) };
     }
   }
-  return { pendente: true, contexto: { status: "dados_pendentes", proximoCampo: intake.proximoCampo || "novaData", resposta: missingPrompt(intake.proximoCampo),
-    novaData: intake.novaData || "", novoHorario: intake.novoHorario || "" } };
+  return pending(intake.cpfConsultado === true ? (intake.proximoCampo || "novaData") : "cpf");
 };
 
 export const solicitarRemarcacaoReserva = async (input: IntakeInput, deps: Dependencies = {}) => {
@@ -164,27 +169,34 @@ export const solicitarRemarcacaoReserva = async (input: IntakeInput, deps: Depen
     await save();
     return response("dados_pendentes", text, { proximoCampo: field });
   };
-  const suppliedCode = typeof input.codigo === "string" ? input.codigo.trim() : "";
-  const suppliedCpf = clean(input.cpf, 20).replace(/\D/g, "");
+  const suppliedCpf = normalizarCpfConsulta(input.cpf);
   const suppliedCurrentDate = clean(input.dataAtual, 10);
-  const changedReservation = Boolean(suppliedCode && (intake.reservaId || intake.codigo) && suppliedCode !== (intake.reservaId || intake.codigo))
-    || Boolean(suppliedCpf && intake.cpfDigest && hash(suppliedCpf) !== intake.cpfDigest)
-    || Boolean(suppliedCurrentDate && intake.reservaDataAtual && suppliedCurrentDate !== intake.reservaDataAtual);
-  if (changedReservation) {
-    for (const key of ["reservaId", "requestId", "novaData", "novoHorario", "horariosPorPacote", "proximoCampo", "dataAtual", "reservaDataAtual", "codigo"]) delete intake[key];
-    if (suppliedCpf && intake.cpfDigest !== hash(suppliedCpf)) {
+  const suppliedCurrentTime = clean(input.horarioAtual, 5);
+  const suppliedDigest = cpfConsultaValido(suppliedCpf) ? hash(suppliedCpf) : "";
+  const changingIdentity = input.cpf !== undefined && suppliedDigest !== intake.cpfDigest;
+  const changingSelection = intake.reservaId && (
+    suppliedCurrentDate && suppliedCurrentDate !== intake.reservaDataAtual
+    || suppliedCurrentTime && suppliedCurrentTime !== intake.horarioAtual
+  );
+  if (changingIdentity || changingSelection) {
+    delete intake.reservaId;
+    delete intake.requestId;
+    if (intake.cpfConsultado) {
+      for (const key of ["dataAtual", "horarioAtual", "novaData", "novoHorario", "horariosPorPacote"]) delete intake[key];
+    }
+    if (changingIdentity) {
       delete intake.candidateIds;
       delete intake.cpfDigest;
+      delete intake.cpfConsultado;
     }
-  }
-  if (suppliedCode) {
-    const validCode = channel === "site" ? /^[A-Za-z0-9_-]{20,128}$/.test(suppliedCode) : /^[A-Za-z0-9_-]{8,100}$/.test(suppliedCode);
-    if (!validCode) return missing("codigo", "Confira o código da reserva informado.");
-    intake.codigo = suppliedCode;
   }
   if (suppliedCurrentDate) {
     if (!dateValid(suppliedCurrentDate)) return missing("reserva", "Qual é a data atual da reserva? Informe dia, mês e ano.");
     intake.dataAtual = suppliedCurrentDate;
+  }
+  if (input.horarioAtual !== undefined) {
+    if (!timeValid(suppliedCurrentTime)) return missing("horarioAtual", missingPrompt("horarioAtual"));
+    intake.horarioAtual = suppliedCurrentTime;
   }
   if (input.novaData !== undefined) {
     const value = clean(input.novaData, 10);
@@ -202,24 +214,40 @@ export const solicitarRemarcacaoReserva = async (input: IntakeInput, deps: Depen
     intake.horariosPorPacote = Object.fromEntries(times);
   }
   const suppliedTarget = input.novaData !== undefined || input.novoHorario !== undefined || input.horariosPorPacote !== undefined;
-  let reservationId = clean(channel === "site" ? intake.codigo : intake.codigo || intake.reservaId, channel === "site" ? 128 : 100);
-  if (channel === "site") {
-    delete intake.candidateIds;
-    if (suppliedCpf) {
-      if (!cpfValidoParaReservaAgente(suppliedCpf)) return missing("cpf", "Informe um CPF válido do titular para eu localizar a reserva.");
-      intake.cpfDigest = hash(suppliedCpf);
-    }
-    if (!/^[A-Za-z0-9_-]{20,128}$/.test(reservationId)) return missing("codigo", "Para localizar a reserva que deseja remarcar, informe o código da reserva.");
-    if (!intake.cpfDigest) return missing("cpf", "Informe o CPF do titular junto ao código da reserva para eu localizar o pedido.");
-  } else if (!/^[A-Za-z0-9_-]{8,100}$/.test(reservationId)) {
-    return missing("codigo", "Para localizar a reserva que deseja remarcar, informe o código da reserva.");
+  if (!sandbox && input.cpf !== undefined) {
+    if (!suppliedDigest) return missing("cpf", "Confira o CPF do titular e informe os 11 dígitos corretos.");
+    intake.cpfDigest = suppliedDigest;
+    intake.cpfConsultado = true;
+    intake.candidateIds = (await localizarReservasPorCpf(suppliedCpf, db, reservationsCollection))
+      .filter(([, reserva]) => reservaCorresponde(reserva, suppliedDigest, channel, requesterPhone) && reservaEstaConfirmada(reserva))
+      .map(([id]) => id);
   }
-  const reservationDoc = await db.collection(reservationsCollection).doc(reservationId).get();
-  const reservation = reservationDoc.data() || {};
-  const owns = channel === "site" ? hash(clean(reservation.cpf).replace(/\D/g, "")) === intake.cpfDigest
-    && (!intake.dataAtual || clean(reservation.data, 10) === intake.dataAtual)
-    : reservaClientePodeConsultar(reservation, { canal: "whatsapp", telefone: requesterPhone });
-  if (!reservationDoc.exists || !owns) return missing(channel === "site" ? "cpf" : "codigo", "Não consegui localizar uma reserva correspondente a este atendimento. Confira os dados informados.");
+  if (!sandbox && intake.cpfConsultado !== true) return missing("cpf", missingPrompt("cpf"));
+  const candidates: string[] = sandbox ? [String(input.codigo)] : intake.candidateIds || [];
+  const today = new Date(now).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const selected = (await Promise.all(candidates.map(async id => ({ id, data: (await db.collection(reservationsCollection).doc(id).get()).data() }))))
+    .filter(({ id, data }) => data && (
+      sandbox ? reservaClientePodeConsultar(data, { canal: channel, telefone: requesterPhone })
+        : reservaCorresponde(data, intake.cpfDigest, channel, requesterPhone) && reservaEstaConfirmada(data)
+    ) && (id === intake.reservaId && intake.requestId && !suppliedTarget || (
+      (intake.dataAtual ? data.data === intake.dataAtual : data.data >= today)
+      && (!intake.horarioAtual || data.horario === intake.horarioAtual || Object.values(data.horariosPorPacote || {}).includes(intake.horarioAtual))
+    )));
+  if (selected.length > 1) {
+    if (!intake.dataAtual) return missing("reserva", missingPrompt("reserva"));
+    if (!intake.horarioAtual) return missing("horarioAtual", missingPrompt("horarioAtual"));
+    return response("exige_atendimento", `Há mais de uma reserva com essa data e horário. A equipe precisa conferir qual delas será alterada. ${CALL}`);
+  }
+  if (!selected.length) {
+    if (intake.dataAtual || intake.horarioAtual) {
+      delete intake.dataAtual;
+      delete intake.horarioAtual;
+      return missing("reserva", "Não encontrei uma reserva paga nessa data ou horário. Qual é a data atual da reserva?");
+    }
+    return missing("cpf", "Não encontrei uma reserva paga para este atendimento. Confira o CPF do titular e tente novamente.");
+  }
+  const { id: reservationId, data: reservation } = selected[0] as { id: string; data: Data };
+  if (sandbox) intake.codigo = reservationId;
   intake.reservaId = reservationId;
   intake.reservaDataAtual = clean(reservation.data, 10);
   if (intake.requestId && !suppliedTarget) {

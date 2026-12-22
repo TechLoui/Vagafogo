@@ -235,13 +235,13 @@ test("repetição após seed interrompido mantém datas originais em vez de recr
 test("flags de teste no payload do cliente não habilitam namespace sem a dependência confiável", async () => {
   const fixture = scenario();
   fixture.seed("reservas", "real-reservation-001", {
-    nome: "Pessoa Real Mock", telefone: OWNER, data: "2026-11-06", horario: "09:00", horariosPorPacote: { "real-brunch": "09:00" },
+    nome: "Pessoa Real Mock", cpf: "52998224725", telefone: OWNER, data: "2026-11-06", horario: "09:00", horariosPorPacote: { "real-brunch": "09:00" },
     pacoteIds: ["real-brunch"], atividade: "Brunch Mock", participantes: 2, adultos: 2, participantesPorTipo: { adulto: 2 },
     status: "pago", confirmada: true, valor: 200,
   });
   fixture.seed("pacotes", "real-brunch", { nome: "Brunch Mock", ativo: true, modoHorario: "lista", horarios: ["09:00", "11:00"], limite: 4 });
   const result = await solicitarRemarcacaoReserva({ canal: "whatsapp", telefone: OWNER, sessionId: `whatsapp_${OWNER}`,
-    codigo: "real-reservation-001", novaData: "2026-11-07", novoHorario: "11:00",
+    cpf: "52998224725", novaData: "2026-11-07", novoHorario: "11:00",
     testMode: true, testNamespace: "v1", sandboxSourceId: SOURCE, testSourceId: SOURCE,
   }, fixture.deps);
   assert.equal(result.status, "aguardando_autorizacao");
