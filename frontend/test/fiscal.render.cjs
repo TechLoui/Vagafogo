@@ -151,7 +151,12 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
         forma: 'CREDIT_CARD', estado: 'aguardando', pendencia: 'vinculo', motivo: 'O Asaas não retornou os dados do comprovante.',
         referenciaAsaas: 'pay_fixture', instituicaoAsaas: '19540550000121',
         parcelas: { brunch: 12235, trilha: 3765 }, brunchPendente: true,
-        documentos: [{ id: 'combo-trilha', notaId: '1138', centavos: 3765, modelo: 'nfse', estado: 'autorizada' }] }];
+        documentos: [{ id: 'combo-trilha', notaId: '1138', centavos: 3765, modelo: 'nfse', estado: 'autorizada' }] },
+      { id: 'reserva-removida', centavos: null, pagoEm: Date.UTC(2026, 11, 27, 15), origemIndisponivel: true,
+        cancelada: true, estado: 'origem_indisponivel', documentos: [] },
+      { id: 'reserva-valor-alterado', atividade: 'Combo revisado', nome: 'Cliente de teste', centavos: 90000,
+        pagoEm: Date.UTC(2026, 11, 28, 15), forma: 'CREDIT_CARD', estado: 'pendencia', pendencia: 'pagamento',
+        motivo: 'A cobrança confirmada no Asaas é de R$ 340,00 e o cadastro da reserva está em R$ 900,00.', documentos: [] }];
       return Response.json({ reservas: requestUrl.searchParams.has('id') ? reservas.filter(item => item.id === requestUrl.searchParams.get('id')) : reservas });
     }
     if (route === 'revisar') {
@@ -327,6 +332,11 @@ test('painel consulta dados autenticados, muda seções e filtra notas sem emiti
     assert.match(text(), /Visitante de teste/);
     assert.match(text(), /Nova consulta ao Asaas agendada/);
     assert.match(text(), /pay_fixture/);
+    assert.match(text(), /Reserva não encontrada no cadastro/);
+    assert.match(text(), /Valor indisponível/);
+    assert.doesNotMatch(text(), /R\$\s*0,00/);
+    assert.match(text(), /eventuais|complemento foi recebido/);
+    assert.ok(button('Reavaliar pagamento'));
     await act(async () => button('PDF').props.onClick());
     assert.equal(exportedFilename, 'nfse-1138.pdf');
     assert.match(text(), /Vínculo fiscal do pagamento do brunch/);

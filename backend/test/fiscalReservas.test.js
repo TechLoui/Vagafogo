@@ -1,9 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { competenciaNfseReserva, prepararReserva, revisarReservaFiscal } = require('../dist/services/fiscalReservas');
-const { perfisFiscaisReserva, ratearComposicao, resolverParcelasReserva } = require('../dist/services/fiscalReservaComposicao');
+const { competenciaNfseReserva, listarReservasFiscais, prepararReserva, revisarReservaFiscal } = require('../dist/services/fiscalReservas');
+const { chaveComposicaoFiscal, perfisFiscaisReserva, ratearComposicao, resolverParcelasReserva } = require('../dist/services/fiscalReservaComposicao');
 const { chaveAgendaFiscal, horarioFiscalReserva, instanteFiscalReserva } = require('../dist/services/fiscalReservaAgenda');
-const { obterVinculoReserva, verificarPagamentoReserva } = require('../dist/services/fiscalReservaPagamento');
+const { motivoPagamentoReservaAnterior, obterVinculoReserva, PagamentoReservaNaoConferido, verificarPagamentoReserva } = require('../dist/services/fiscalReservaPagamento');
 const fiscalWorkflow = require('../dist/services/fiscalWorkflow');
 const { operacoesDaReserva, podeCorrigirPresencaReserva } = fiscalWorkflow;
 const firebaseAdmin = require('../dist/services/firebaseAdmin');
@@ -58,9 +58,17 @@ test('só aceita pagamento efetivo do mesmo pedido e valor sem estorno', async (
   };
   try {
     assert.deepEqual(await verificarPagamentoReserva('reserva-exemplo', reserva, 'pay_exemplo'), { centavos: 4001, billingType: 'PIX' });
-    for (const patch of [{ status: 'PENDING' }, { value: 40.00 }, { externalReference: 'outra-reserva' }, { refunds: [{}] }, { deleted: true }]) {
+    for (const [patch, mensagem] of [
+      [{ status: 'PENDING' }, /aguardando pagamento/], [{ value: 40.00 }, /40,00.*40,01/],
+      [{ externalReference: 'outra-reserva' }, /não corresponde/], [{ refunds: [{}] }, /estorno registrado/],
+      [{ deleted: true }, /excluída/], [{ value: null }, /valor inválido/],
+    ]) {
       resposta = { ...baseline, ...patch };
-      await assert.rejects(verificarPagamentoReserva('reserva-exemplo', reserva, 'pay_exemplo'), /não confirmou/);
+      await assert.rejects(verificarPagamentoReserva('reserva-exemplo', reserva, 'pay_exemplo'), error => {
+        assert.ok(error instanceof PagamentoReservaNaoConferido);
+        assert.match(error.message, mensagem);
+        return true;
+      });
     }
     await assert.rejects(verificarPagamentoReserva('reserva-exemplo', { ...reserva, status: 'cancelada' }, 'pay_exemplo'), /precisa estar paga/);
   } finally {
@@ -68,6 +76,82 @@ test('só aceita pagamento efetivo do mesmo pedido e valor sem estorno', async (
     if (previousKey === undefined) delete process.env.ASAAS_API_KEY;
     else process.env.ASAAS_API_KEY = previousKey;
   }
+});
+
+test('listagem fiscal omite rateio desatualizado e distingue reserva ausente de venda com valor zero', async t => {
+  const id = 'reserva-exemplo';
+  const parcelas = { brunch: 26444, trilha: 7556 };
+  const reserva = { status: 'pago', valor: 340, participantes: 2, participantesPorTipo: { adulto: 2 }, asaasPaymentId: 'pay_exemplo' };
+  const job = { estado: 'pendencia', pagoEm: Date.now(), pagamentoId: 'pay_exemplo', parcelas,
+    chaveComposicao: chaveComposicaoFiscal(reserva), operacoes: ['nota-original'] };
+  const registros = new Map([
+    [`_fiscal_reservas/${id}`, job], [`reservas/${id}`, reserva],
+    ['_fiscal_operacoes/nota-original', { modelo: 'nfse', ambiente: 'producao', centavos: 7556, estado: 'autorizada', notaId: 'nota-trilha' }],
+  ]);
+  const snapshot = ref => ({ id: ref.id, exists: registros.has(ref.path), data: () => registros.get(ref.path), get: key => registros.get(ref.path)?.[key] });
+  const banco = {
+    collection(name) {
+      return { orderBy() { return this; }, limit() { return this; },
+        doc(id) { const ref = { id, path: `${name}/${id}` }; return { ...ref, get: async () => snapshot(ref) }; } };
+    },
+    getAll: async (...refs) => refs.map(snapshot),
+  };
+  t.mock.method(firebaseAdmin, 'obterFirestoreAdmin', () => banco);
+  const consultar = async () => (await listarReservasFiscais(0, id)).reservas[0];
+  assert.deepEqual((await consultar()).parcelas, parcelas);
+  registros.set(`reservas/${id}`, { ...reserva, participantes: 5, valor: 900 });
+  const alterada = await consultar();
+  assert.equal(alterada.centavos, 90000);
+  assert.equal(alterada.parcelas, undefined);
+  assert.equal(alterada.referenciaAsaas, 'pay_exemplo');
+  registros.set(`reservas/${id}`, { ...reserva, participantes: 5 });
+  assert.equal((await consultar()).parcelas, undefined);
+  registros.set(`reservas/${id}`, { ...reserva, asaasPaymentId: 'pay_outro' });
+  assert.equal((await consultar()).parcelas, undefined);
+  registros.delete(`reservas/${id}`);
+  const ausente = await consultar();
+  assert.equal(ausente.centavos, null);
+  assert.equal(ausente.estado, 'origem_indisponivel');
+  assert.equal(ausente.origemIndisponivel, true);
+  assert.equal(ausente.parcelas, undefined);
+  assert.equal(ausente.documentos[0].notaId, 'nota-trilha');
+});
+
+test('pendência antiga é conferida uma vez e mostra R$ 340 cobrados contra R$ 900 no cadastro', async t => {
+  const id = 'reserva-divergente';
+  const reserva = { status: 'pago', valor: 900, asaasPaymentId: 'pay_exemplo', data: '2099-01-01' };
+  let job = { pagamentoId: 'pay_exemplo', estado: 'pendencia', motivo: motivoPagamentoReservaAnterior };
+  const snapshot = ref => ({ exists: ref.id === id, data: () => ref.collection === 'reservas' ? reserva : job,
+    get: field => (ref.collection === 'reservas' ? reserva : job)[field] });
+  const banco = {
+    collection: collection => ({ doc: id => { const ref = { collection, id }; return { ...ref, get: async () => snapshot(ref) }; } }),
+    runTransaction: operation => operation({ get: async ref => snapshot(ref), update: (_ref, values) => {
+      job = { ...job };
+      for (const [field, value] of Object.entries(values)) {
+        if (value instanceof FieldValue && value.isEqual(FieldValue.delete())) delete job[field];
+        else job[field] = value;
+      }
+    } }),
+  };
+  const previousKey = process.env.ASAAS_API_KEY;
+  process.env.ASAAS_API_KEY = 'fixture';
+  t.after(() => { if (previousKey === undefined) delete process.env.ASAAS_API_KEY; else process.env.ASAAS_API_KEY = previousKey; });
+  t.mock.method(firebaseAdmin, 'obterFirestoreAdmin', () => banco);
+  const request = t.mock.method(global, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://api.asaas.com/v3/payments/pay_exemplo');
+    assert.equal(options.method, undefined);
+    return Response.json({ id: 'pay_exemplo', externalReference: id, value: 340, status: 'CONFIRMED', billingType: 'CREDIT_CARD' });
+  });
+  const enviar = t.mock.method(fiscalWorkflow, 'processarOperacaoFiscal', async () => assert.fail('Pagamento divergente bloqueia o envio.'));
+  await prepararReserva(id);
+  assert.equal(job.estado, 'pendencia');
+  assert.equal(job.pendencia, 'pagamento');
+  assert.match(job.motivo, /340,00.*900,00/);
+  assert.equal(job.proxima, undefined);
+  assert.equal(reserva.valor, 900);
+  assert.equal(enviar.mock.callCount(), 0);
+  await prepararReserva(id);
+  assert.equal(request.mock.callCount(), 1);
 });
 
 test('recupera o comprovante Pix pela transação vinculada quando a consulta de faturamento falha', async t => {

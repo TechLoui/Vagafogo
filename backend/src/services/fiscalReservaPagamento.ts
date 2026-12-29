@@ -2,6 +2,19 @@ import { digits, documentoValido, FiscalError, safeId, str } from './fiscalDocum
 
 export const cnpjAsaas = '19540550000121';
 export const mensagemAsaasAnterior = 'Não foi possível verificar a cobrança no Asaas.';
+export const motivoPagamentoReservaAnterior = 'O Asaas não confirmou o pagamento integral desta reserva. Confira valor, vínculo e possíveis estornos.';
+
+export class PagamentoReservaNaoConferido extends FiscalError {
+  constructor(mensagem: string) { super(mensagem, 409); }
+}
+
+const dinheiro = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const situacoesPagamento: Record<string, string> = {
+  PENDING: 'aguardando pagamento', AWAITING_RISK_ANALYSIS: 'em análise', OVERDUE: 'vencida',
+  RECEIVED_IN_CASH: 'recebimento em dinheiro informado no Asaas', REFUNDED: 'estornada',
+  REFUND_REQUESTED: 'estorno solicitado', CHARGEBACK_REQUESTED: 'contestação solicitada',
+  CHARGEBACK_DISPUTE: 'contestação em andamento', AWAITING_CHARGEBACK_REVERSAL: 'aguardando resultado da contestação',
+};
 type PagamentoConfirmado = { centavos: number; billingType: string; pixTransaction?: string };
 const pagamentoAsaasPorCartao = (forma: string) => forma === 'CREDIT_CARD' || forma === 'DEBIT_CARD';
 export const referenciaAsaasFiscal = (valor: unknown): valor is string => typeof valor === 'string' && /^pay_[a-zA-Z0-9_-]{1,28}$/.test(valor);
@@ -36,10 +49,28 @@ export async function verificarPagamentoReserva(id: string, reserva: Record<stri
   if (reserva.pixCorrecaoPendente === true) throw new FiscalError('A cobrança PIX está sendo ajustada.', 503);
   const pagamento = await consultarAsaasFiscal(`payments/${pagamentoId}`, 'Não foi possível consultar a cobrança da reserva no Asaas.');
   const total = centavosDaReserva(reserva.valor);
-  if (pagamento.id !== pagamentoId || pagamento.externalReference !== id || !['CONFIRMED', 'RECEIVED'].includes(pagamento.status)
-    || pagamento.deleted === true || (Array.isArray(pagamento.refunds) && pagamento.refunds.length > 0)
-    || !total || centavosDaReserva(pagamento.value) !== total) {
-    throw new FiscalError('O Asaas não confirmou o pagamento integral desta reserva. Confira valor, vínculo e possíveis estornos.', 409);
+  if (pagamento.id !== pagamentoId || pagamento.externalReference !== id) {
+    throw new PagamentoReservaNaoConferido('A cobrança vinculada no Asaas não corresponde a esta reserva. Confira o vínculo do pagamento antes de reavaliar.');
+  }
+  if (pagamento.deleted === true) {
+    throw new PagamentoReservaNaoConferido('A cobrança vinculada foi excluída no Asaas. Confira qual pagamento corresponde à reserva antes de reavaliar.');
+  }
+  if (Array.isArray(pagamento.refunds) && pagamento.refunds.length > 0) {
+    throw new PagamentoReservaNaoConferido('Há um estorno registrado na cobrança do Asaas. Confira o estorno e o valor devido desta reserva antes de reavaliar.');
+  }
+  if (!['CONFIRMED', 'RECEIVED'].includes(pagamento.status)) {
+    const situacao = situacoesPagamento[pagamento.status] ?? 'pagamento ainda sem confirmação';
+    throw new PagamentoReservaNaoConferido(`Situação da cobrança no Asaas: ${situacao}. Confira o pagamento antes de reavaliar a emissão.`);
+  }
+  if (!total) {
+    throw new PagamentoReservaNaoConferido('O valor da reserva está inválido no cadastro. Confira o total da venda antes de reavaliar a emissão.');
+  }
+  const totalAsaas = centavosDaReserva(pagamento.value);
+  if (!totalAsaas) {
+    throw new PagamentoReservaNaoConferido('O Asaas retornou um valor inválido para a cobrança. Confira o pagamento antes de reavaliar a emissão.');
+  }
+  if (totalAsaas !== total) {
+    throw new PagamentoReservaNaoConferido(`A cobrança confirmada no Asaas é de ${dinheiro.format(totalAsaas / 100)} e o cadastro da reserva está em ${dinheiro.format(total / 100)}. Confira a alteração do valor e eventuais pagamentos complementares antes de reavaliar.`);
   }
   return { billingType: typeof pagamento.billingType === 'string' ? pagamento.billingType : '', centavos: total,
     ...(safeId(pagamento.pixTransaction) ? { pixTransaction: pagamento.pixTransaction } : {}) };

@@ -4,7 +4,7 @@ import { digits, FiscalError, montarDocumento, safeId, str, validarEndereco, typ
 import { configFiscal, configRef, dbFiscal, esperaSaldoFiscal, lerConfig, operacaoPublica, operacoesDaReserva, podeCorrigirPresencaReserva,
   podeRetomarSaldoReserva, processarOperacaoFiscal, prontidaoDocumento, SaldoFiscalInsuficiente } from './fiscalWorkflow';
 import { centavosDaReserva, cnpjAsaas, mensagemAsaasAnterior, obterVinculoReserva, pagamentoDaReserva, referenciaAsaasFiscal,
-  verificarPagamentoReserva } from './fiscalReservaPagamento';
+  motivoPagamentoReservaAnterior, PagamentoReservaNaoConferido, verificarPagamentoReserva } from './fiscalReservaPagamento';
 import { chaveComposicaoFiscal, idsDaReserva, itensFiscaisBrunch, motivoComposicao, resolverParcelasReserva } from './fiscalReservaComposicao';
 import { chaveAgendaFiscal, diaDaAgendaFiscal, horarioFiscalReserva, instanteFiscalReserva } from './fiscalReservaAgenda';
 
@@ -20,10 +20,10 @@ const motivoVinculoLegado = 'O Asaas confirmou o pagamento, mas não retornou os
 const motivoVinculoBrunchAntigo = 'Pagamento confirmado. A nota do brunch aguarda o CNPJ da instituição de pagamento e o código de autorização da transação no Asaas.';
 const motivoVinculoBrunch = 'Pagamento confirmado. A nota do brunch aguarda o identificador fiscal do pagamento no Asaas.';
 const intervalosVinculo = [2, 5, 15, 60];
-const motivosReavaliaveis = [motivoRateioAntigo, mensagemAsaasAnterior, motivoVinculoAntigo, motivoVinculoLegado];
+const motivosReavaliaveis = [motivoRateioAntigo, mensagemAsaasAnterior, motivoVinculoAntigo, motivoVinculoLegado, motivoPagamentoReservaAnterior];
 const motivoEndereco = 'Preencha o endereço fiscal, incluindo município e código IBGE.';
 const motivoCompetencia = 'A competência da NFS-e está em mês futuro. Confirme com a contabilidade a competência aplicável antes de emitir.';
-type Pendencia = 'composicao' | 'competencia' | 'vinculo' | 'endereco';
+type Pendencia = 'composicao' | 'competencia' | 'vinculo' | 'endereco' | 'pagamento';
 type Parcelas = Awaited<ReturnType<typeof resolverParcelasReserva>>;
 type Revisao = { competencia?: string; vinculo?: { cnpj: string; autorizacao: string }; endereco?: Record<string, string> };
 type Trabalho = {
@@ -263,7 +263,8 @@ export async function prepararReserva(id: string, agendaAtual?: string, recupera
     for (const idOperacao of ids ?? []) void processarOperacaoFiscal(idOperacao).catch(() => undefined);
   } catch (error) {
     const motivo = error instanceof FiscalError ? error.message : 'Falha temporária ao preparar a emissão.';
-    const pendencia = error instanceof PendenciaReserva ? error.campo : motivo === motivoComposicao ? 'composicao' : undefined;
+    const pendencia = error instanceof PendenciaReserva ? error.campo
+      : error instanceof PagamentoReservaNaoConferido ? 'pagamento' : motivo === motivoComposicao ? 'composicao' : undefined;
     const tentativas = (job.tentativas ?? 0) + 1;
     const aguardandoSaldo = error instanceof SaldoFiscalInsuficiente;
     const tentar = aguardandoSaldo || ((!(error instanceof FiscalError) || error.status >= 500) && tentativas <= 5);
@@ -275,6 +276,7 @@ export async function prepararReserva(id: string, agendaAtual?: string, recupera
 
 function campoDaPendencia(data: Trabalho): Pendencia | undefined {
   if (data.pendencia) return data.pendencia;
+  if (data.motivo === motivoPagamentoReservaAnterior) return 'pagamento';
   if (data.motivo === motivoVinculoAntigo || data.motivo === motivoVinculoLegado || data.motivo === motivoVinculoBrunchAntigo) return 'vinculo';
   if (data.motivo === motivoEndereco) return 'endereco';
   if (data.motivo === motivoCompetencia) return 'competencia';
@@ -299,13 +301,19 @@ export async function listarReservasFiscais(antes: number, id?: string) {
         ? { ...item, motivo: `${item.motivo} Reenvio programado para ${agendamento}.` } : item;
     });
     const pendencia = campoDaPendencia(data);
-    return { id: doc.id, pagoEm: data.pagoEm, estado: reavaliando ? 'aguardando' : data.estado,
-      motivo: reavaliando ? undefined : data.motivo ?? (agendamento && !documentos.length ? `Emissão programada para ${agendamento}.` : undefined),
-      pendencia, parcelas: data.parcelas, agendadaPara: data.agendadaPara, brunchPendente: data.brunchPendente === true,
-      ...(pendencia === 'vinculo' && safeId(data.pagamentoId) && data.pagamentoId.startsWith('pay_')
+    const total = reserva ? centavosDaReserva(reserva.valor) : null;
+    const ativa = reserva?.status === 'pago' && pagamentoDaReserva(reserva) === data.pagamentoId;
+    const parcelasAtuais = ativa && data.chaveComposicao === chaveComposicaoFiscal(reserva!) && data.parcelas
+      && data.parcelas.brunch + data.parcelas.trilha === total ? data.parcelas : undefined;
+    return { id: doc.id, pagoEm: data.pagoEm, estado: !reserva ? 'origem_indisponivel' : reavaliando ? 'aguardando' : data.estado,
+      motivo: !reserva ? undefined : reavaliando ? undefined
+        : data.motivo ?? (agendamento && !documentos.length ? `Emissão programada para ${agendamento}.` : undefined),
+      pendencia, parcelas: parcelasAtuais, agendadaPara: data.agendadaPara, brunchPendente: data.brunchPendente === true,
+      origemIndisponivel: !reserva,
+      ...(safeId(data.pagamentoId) && data.pagamentoId.startsWith('pay_')
         ? { referenciaAsaas: data.pagamentoId, instituicaoAsaas: cnpjAsaas } : {}),
       nome: str(reserva?.nome), atividade: str(reserva?.atividade), data: str(reserva?.data, 10), horario: str(reserva?.horario, 15),
-      centavos: centavosDaReserva(reserva?.valor), forma: str(reserva?.formaPagamento, 24), cancelada: reserva?.status !== 'pago',
+      centavos: total, forma: str(reserva?.formaPagamento, 24), cancelada: reserva?.status !== 'pago',
       documentos };
   }));
   return { reservas: pagina, proximo: !id && snapshot.length > PAGE_SIZE ? antes + PAGE_SIZE : null };

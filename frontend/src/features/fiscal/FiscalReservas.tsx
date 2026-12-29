@@ -5,13 +5,15 @@ import type { FiscalRequest } from './FiscalBalcao';
 import { baixarDocumentoFiscal, verificarOperacaoFiscal, type FormatoFiscal, type OperacaoFiscal } from './fiscalDocumentos';
 
 type ReservaFiscal = { id: string; pagoEm: number; estado: string; motivo?: string; nome: string; atividade: string;
-  data: string; horario: string; centavos: number; forma: string; cancelada: boolean; documentos: OperacaoFiscal[];
-  pendencia?: 'composicao' | 'competencia' | 'vinculo' | 'endereco'; parcelas?: { brunch: number; trilha: number };
+  data: string; horario: string; centavos: number | null; forma: string; cancelada: boolean; documentos: OperacaoFiscal[];
+  origemIndisponivel?: boolean;
+  pendencia?: 'composicao' | 'competencia' | 'vinculo' | 'endereco' | 'pagamento'; parcelas?: { brunch: number; trilha: number };
   agendadaPara?: number; brunchPendente?: boolean; referenciaAsaas?: string; instituicaoAsaas?: string };
 const situacoes: Record<string, string> = {
   aguardando: 'Em conferência', programada: 'Agendada', pendencia: 'Revisão necessária', pronta: 'Na fila', pronto: 'Na fila',
   enviando: 'Enviando', pendente: 'Aguardando autorização', autorizada: 'Autorizada', falhou: 'Falha no envio', rejeitada: 'Rejeitada',
   denegada: 'Denegada', incerto: 'Envio a confirmar', cancelada: 'Cancelada', falha_emissor: 'Falha no emissor',
+  origem_indisponivel: 'Cadastro indisponível',
 };
 const formas: Record<string, string> = { PIX: 'Pix', CREDIT_CARD: 'Crédito', DEBIT_CARD: 'Débito', BOLETO: 'Boleto' };
 const modelos = { nfse: 'NFS-e · Trilha', nfce: 'NFC-e · Brunch', nfe: 'NF-e · Brunch' };
@@ -56,7 +58,8 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
   return <details className="fiscal-reserva-review">
     <summary><FiscalGlyph art="settings" /> Revisar emissão</summary>
     <form onSubmit={salvar}>
-      {pendencia !== 'vinculo' && <p className="fiscal-help">O painel reaproveita os dados da reserva e do pagamento. Após resolver o aviso acima, selecione Reavaliar emissão.</p>}
+      {pendencia === 'pagamento' ? <p className="fiscal-help">Confira a cobrança indicada e o total no cadastro da reserva. Se o total foi alterado, verifique como o complemento foi recebido. Após a conferência, selecione Reavaliar pagamento.</p>
+        : pendencia !== 'vinculo' && <p className="fiscal-help">O painel reaproveita os dados da reserva e do pagamento. Após resolver o aviso acima, selecione Reavaliar emissão.</p>}
       {pendencia === 'competencia' && <fieldset className="fiscal-line">
         <legend>Competência da NFS-e</legend>
         <div className="fiscal-form-grid"><label>Competência confirmada pela contabilidade<input type="month" value={competencia} onChange={e => setCompetencia(e.target.value)} /></label></div>
@@ -76,7 +79,7 @@ function RevisarReserva({ request, reserva, onDone }: { request: FiscalRequest; 
       {erro && <p className="fiscal-alert" role="alert">{erro}</p>}
       <div className="fiscal-reserva-review-actions">
         <button className="fiscal-primary" type="submit" disabled={salvando || (pendencia === 'vinculo' && (!instituicao.trim() || !autorizacao.trim()))}>
-          <FiscalGlyph art={pendencia === 'vinculo' ? 'edit' : 'refresh'} /> {salvando ? 'Encaminhando…' : pendencia === 'vinculo' ? 'Salvar vínculo e reavaliar' : 'Reavaliar emissão'}
+          <FiscalGlyph art={pendencia === 'vinculo' ? 'edit' : 'refresh'} /> {salvando ? 'Encaminhando…' : pendencia === 'vinculo' ? 'Salvar vínculo e reavaliar' : pendencia === 'pagamento' ? 'Reavaliar pagamento' : 'Reavaliar emissão'}
         </button>
         {pendencia === 'vinculo' && <button type="button" onClick={() => void reavaliar({})} disabled={salvando}><FiscalGlyph art="refresh" /> Consultar Asaas</button>}
       </div>
@@ -135,13 +138,15 @@ export function FiscalReservas({ request, podeRevisar, refresh, buscaInicial = '
     {consultando ? <p role="status">Consultando reservas…</p> : reservas.length ? <div className="fiscal-reserva-lista">
       {reservas.map(reserva => <article key={reserva.id} className="fiscal-reserva-card">
         <header>
-          <div className="fiscal-row-title"><FiscalIcon icon="reservations" /><div><h3>{reserva.atividade || 'Reserva'}</h3>
-            <p>{reserva.nome || 'Titular indisponível'}{reserva.data ? ` · ${dia(reserva.data)}` : ''}{reserva.horario ? ` às ${reserva.horario}` : ''}</p>
+          <div className="fiscal-row-title"><FiscalIcon icon="reservations" /><div><h3>{reserva.origemIndisponivel ? 'Reserva não encontrada no cadastro' : reserva.atividade || 'Reserva'}</h3>
+            {!reserva.origemIndisponivel && <p>{reserva.nome || 'Titular indisponível'}{reserva.data ? ` · ${dia(reserva.data)}` : ''}{reserva.horario ? ` às ${reserva.horario}` : ''}</p>}
             <small className="fiscal-reserva-codigo">{reserva.id}</small></div></div>
-          <div className="fiscal-reserva-pago"><strong>{money.format(reserva.centavos / 100)}</strong>
+          <div className="fiscal-reserva-pago"><strong>{reserva.centavos === null ? 'Valor indisponível' : money.format(reserva.centavos / 100)}</strong>
             <small><FiscalGlyph art="payment" /> {formas[reserva.forma] || 'Asaas'} · {dataHora.format(reserva.pagoEm)}</small></div>
         </header>
-        {reserva.cancelada && <p className="fiscal-notice">A reserva mudou de situação. Confira os documentos já enviados.</p>}
+        {reserva.cancelada && <p className="fiscal-notice">{reserva.origemIndisponivel
+          ? `O cadastro original desta reserva está ausente. Confira a exclusão e a cobrança vinculada no Asaas.${reserva.documentos.length ? ' Consulte os documentos fiscais vinculados abaixo.' : ''}`
+          : 'A reserva mudou de situação. Confira os documentos já enviados.'}</p>}
         {!reserva.cancelada && reserva.estado === 'programada' && reserva.agendadaPara &&
           <p className="fiscal-notice">Emissão agendada para {dataHora.format(reserva.agendadaPara)}.</p>}
         {(!reserva.documentos.length || reserva.brunchPendente) && !!reserva.parcelas?.brunch && !!reserva.parcelas.trilha &&
