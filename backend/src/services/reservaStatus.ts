@@ -1,7 +1,9 @@
 type ReservaStatusSnapshot = {
   status?: unknown;
+  Status?: unknown;
   confirmada?: unknown;
   naoConsomeDisponibilidade?: unknown;
+  capacidadeReservadaAte?: unknown;
 };
 
 const STATUS_CONFIRMADOS = new Set([
@@ -39,3 +41,14 @@ export const reservaNaoConsomeDisponibilidade = (reserva?: ReservaStatusSnapshot
 
 export const reservaContaParaOcupacao = (reserva?: ReservaStatusSnapshot) =>
   reservaEstaConfirmada(reserva) && !reservaNaoConsomeDisponibilidade(reserva);
+
+export const reservaContaParaDisponibilidade = (reserva?: ReservaStatusSnapshot, now = Date.now()) => {
+  reserva = reserva ? { ...reserva, status: reserva.status ?? reserva.Status } : reserva;
+  if (reservaNaoConsomeDisponibilidade(reserva)) return false;
+  if (reservaEstaConfirmada(reserva)) return true;
+  if (!["aguardando", "aguardando_pagamento", "pending", "processing", "processando", "em_analise", "em_processamento"]
+    .includes(normalizarStatusReserva(reserva?.status))) return false;
+  const value = reserva?.capacidadeReservadaAte as any;
+  const until = value?.toMillis?.() ?? value?.toDate?.()?.getTime?.() ?? (value instanceof Date ? value.getTime() : Date.parse(String(value ?? "")));
+  return Number.isFinite(until) && until > now;
+};

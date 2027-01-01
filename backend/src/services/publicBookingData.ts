@@ -1,6 +1,7 @@
 import { createHash } from "crypto";
+import { participantesCapacidade } from "./reservationCapacity";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
-import { reservaContaParaOcupacao } from "./reservaStatus";
+import { reservaContaParaDisponibilidade } from "./reservaStatus";
 
 type RecordData = Record<string, any>;
 export type PublicOccupancy = { pacoteIds: string[]; horario: string; participantes: number };
@@ -9,8 +10,6 @@ const number = (value: unknown) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? Math.max(0, Math.trunc(parsed)) : 0;
 };
-const mapTotal = (value: unknown) => value && typeof value === "object" && !Array.isArray(value)
-  ? Object.values(value).reduce<number>((total, amount) => total + number(amount), 0) : 0;
 const normalize = (value: unknown) => String(value ?? "").normalize("NFD")
   .replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
 const packageIds = (reservation: RecordData, packages: RecordData[]) => {
@@ -29,14 +28,9 @@ const packageIds = (reservation: RecordData, packages: RecordData[]) => {
 export const resumirOcupacaoPublica = (reservations: RecordData[], packages: RecordData[] = []): PublicOccupancy[] => {
   const buckets = new Map<string, PublicOccupancy>();
   for (const reservation of reservations) {
-    if (!reservaContaParaOcupacao(reservation)) continue;
+    if (!reservaContaParaDisponibilidade(reservation)) continue;
     for (const id of packageIds(reservation, packages)) {
-      const groups = Array.isArray(reservation.gruposParticipacao) ? reservation.gruposParticipacao : [];
-      const grouped = groups.reduce((total: number, group: RecordData) =>
-        Array.isArray(group?.pacoteIds) && group.pacoteIds.includes(id)
-          ? total + Math.max(mapTotal(group.participantesPorTipo), number(group.participantes)) : total, 0);
-      const amount = grouped || Math.max(mapTotal(reservation.participantesPorTipo), number(reservation.participantes),
-        number(reservation.adultos) + number(reservation.criancas) + number(reservation.bariatrica) + number(reservation.naoPagante));
+      const amount = participantesCapacidade(reservation, id);
       if (amount <= 0) continue;
       const rawTime = String(reservation.horariosPorPacote?.[id] ?? reservation.horario ?? reservation.Horario ?? "").trim();
       const time = /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(rawTime) ? rawTime.padStart(5, "0") : "";
@@ -58,11 +52,13 @@ export const publicBookingDateValid = (value: unknown): value is string => {
 export const consultarOcupacaoPublica = async (date: string) => {
   const db = obterFirestoreAdmin();
   if (!db) throw new Error("FIREBASE_ADMIN_UNAVAILABLE");
-  const [reservations, packages] = await Promise.all([
+  const [reservations, legacy, packages] = await Promise.all([
     db.collection("reservas").where("data", "==", date).get(),
+    db.collection("reservas").where("Data", "==", date).get(),
     db.collection("pacotes").get(),
   ]);
-  return resumirOcupacaoPublica(reservations.docs.map((doc) => doc.data()), packages.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
+  const unique = new Map([...reservations.docs, ...legacy.docs].map((doc) => [doc.id, doc.data()]));
+  return resumirOcupacaoPublica([...unique.values()].map((data) => ({ ...data, status: data.status ?? data.Status })), packages.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
 };
 
 export const codigoConsultaValido = (value: unknown): value is string =>

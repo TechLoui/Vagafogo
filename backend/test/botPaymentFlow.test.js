@@ -213,6 +213,56 @@ async function charge(body, key = "mock-payment-attempt-001") {
   return response;
 }
 
+test('últimos lugares ficam protegidos antes de uma segunda cobrança ao Asaas', async (t) => {
+  const memory = setup(t);
+  memory.rows.set('pacotes/brunch', { ...SEED['pacotes/brunch'], limite: 4 });
+  const first = await charge(checkout(), 'capacity-first-attempt');
+  assert.equal(first.statusCode, 200);
+  assert.ok(memory.value('reservas/' + first.body.reservaId).capacidadeReservadaAte);
+  const second = await charge(checkout(), 'capacity-second-attempt');
+  assert.equal(second.statusCode, 409);
+  assert.equal(second.body.code, 'BOOKING_CAPACITY_EXCEEDED');
+  assert.equal(memory.providerPosts.length, 1);
+  assert.equal([...memory.rows.keys()].filter((path) => path.startsWith('reservas/')).length, 1);
+  const retry = await charge(checkout(), 'capacity-first-attempt');
+  assert.deepEqual(retry.body, first.body);
+  assert.equal(memory.providerPosts.length, 1);
+});
+
+test('Pix antigo pago depois da lotação não confirma uma reserva excedente nem dispara confirmação', async (t) => {
+  const memory = setup(t);
+  const response = await charge(checkout(), 'late-capacity-attempt');
+  const id = response.body.reservaId;
+  memory.rows.set('pacotes/brunch', { ...SEED['pacotes/brunch'], limite: 4 });
+  memory.rows.set('reservas/filled', { data: DATE, horario: '10:00', status: 'pago', pacoteIds: ['brunch'], participantes: 4 });
+  memory.rows.get('reservas/' + id).capacidadeReservadaAte = new Date(0);
+  await assert.rejects(processarWebhookPagamento({ event: 'PAYMENT_RECEIVED', payment: {
+    id: response.body.cobranca.id, externalReference: id, billingType: 'PIX', status: 'RECEIVED', value: 180,
+  } }), (error) => error.code === 'BOOKING_CAPACITY_EXCEEDED');
+  const reservation = memory.value('reservas/' + id);
+  assert.equal(reservation.confirmada, false);
+  assert.equal(reservation.status, 'revisao_capacidade');
+  assert.equal(reservation.pagamentoRecebidoRevisaoCapacidade, true);
+  assert.equal(memory.emails.length, 0);
+  assert.equal(memory.gatewayMessages.length, 0);
+});
+
+test('bot e checkout revalidam cada pacote mesmo com horário principal no futuro', async (t) => {
+  const memory = setup(t);
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(`${DATE}T14:01:00Z`) });
+  const times = { brunch: '10:00', trilha: '09:00' };
+  const quote = await agent.simularReservaAgente(draft({ tipoOferta: 'combo', ofertaId: 'combo', comboId: 'combo', horario: '13:00', horariosPorPacote: times }));
+  assert.equal(quote.disponivel, false);
+  assert.ok(quote.motivos.some((reason) => reason === 'brunch:HORARIO_PASSADO'));
+  const response = await charge(checkout({ atividade: 'Brunch + Trilha', horario: '13:00', horariosPorPacote: times,
+    pacoteIds: ['brunch', 'trilha'], comboId: 'combo', valor: 220,
+    gruposParticipacao: [{ tipo: 'combo', refId: 'combo', nome: 'Brunch + Trilha', pacoteIds: ['brunch', 'trilha'], participantesPorTipo: PEOPLE, participantes: 4, idadesPorTipo: AGES }],
+  }), 'past-combo-time-attempt');
+  assert.equal(response.statusCode, 409);
+  assert.equal(response.body.code, 'BOOKING_TIME_UNAVAILABLE');
+  assert.equal(memory.providerPosts.length, 0);
+});
+
 test("bot solicita a idade antes do resumo e rejeita faixa, quantidade e valores inválidos", async (t) => {
   setup(t);
   for (const idadesPorTipo of [undefined, { crianca: [6] }, { crianca: [5, 10], isento: [0] }, { crianca: [6.5, 10], isento: [0] }, { crianca: ["6", 10], isento: [0] }]) {

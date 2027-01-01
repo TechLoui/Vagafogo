@@ -6,7 +6,8 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const { Firestore, FieldValue, Timestamp: AdminTimestamp } = require('firebase-admin/firestore');
 const { deleteField, Timestamp: WebTimestamp } = require('firebase/firestore');
-const { normalizarStatusReserva } = require('../dist/services/reservaStatus');
+const { normalizarStatusReserva, reservaEstaConfirmada } = require('../dist/services/reservaStatus');
+const { ReservationCapacityError } = require('../dist/services/reservationCapacity');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/server/webhook.ts'), 'utf8');
 const functionStart = source.indexOf('export async function processarWebhookPagamento(');
@@ -26,11 +27,12 @@ const event = { event: 'PAYMENT_RECEIVED', payment: { id: 'pay_local', externalR
 function fixture({ admin = true, paymentDate, removeDateAfterWebRead = false } = {}) {
   let raw = { status: 'aguardando', confirmada: false, valor: 100, asaasPaymentId: 'pay_local',
     expiraEmLimpeza: AdminTimestamp.fromMillis(1700000000000), ...(paymentDate ? { dataPagamento: paymentDate } : {}) };
-  const state = { adminWrites: [], webWrites: [], retentionCalls: 0, remoteCalls: 0 };
+  const state = { adminWrites: [], webWrites: [], retentionCalls: 0, remoteCalls: 0, capacityChecks: 0 };
   const apply = (patch) => {
     raw = { ...raw, ...patch }; delete raw.expiraEmLimpeza;
   };
   const reference = { path: 'reservas/local-synthetic' };
+  const dayReference = { path: 'disponibilidade/local-synthetic' };
   const adminDb = { collection(name) { assert.equal(name, 'reservas'); return { doc(id) { assert.equal(id, 'local-synthetic'); return reference; } }; },
     async runTransaction(callback) {
       const writes = [];
@@ -40,12 +42,17 @@ function fixture({ admin = true, paymentDate, removeDateAfterWebRead = false } =
           assert.equal(ref, reference); validatePatch(patch); // Real Admin SDK validator; deliberately never committed.
           state.adminWrites.push(patch); writes.push(patch);
         },
+        set(ref, patch) { assert.equal(ref, dayReference); validatePatch(patch); },
       });
       writes.forEach(apply); return result;
     } };
   const context = vm.createContext({
     exports: {}, Date, console: { log() {}, warn() {}, error() {} }, Math, String, Number, Error,
-    db: {}, AdminFieldValue: FieldValue, normalizarStatusReserva,
+    db: {}, AdminFieldValue: FieldValue, normalizarStatusReserva, reservaEstaConfirmada, ReservationCapacityError,
+    referenciaPdvValida: () => false, sinalizarPagamentoFiscal() {},
+    async conferirCapacidadeNaTransacao(_db, _tx, id) {
+      assert.equal(id, 'local-synthetic'); state.capacityChecks++; return dayReference;
+    },
     doc(_db, name, id) { assert.equal(name, 'reservas'); assert.equal(id, 'local-synthetic'); return reference; },
     async getDoc() {
       const snapshot = { ...raw, ...(raw.dataPagamento instanceof AdminTimestamp ? { dataPagamento: WebTimestamp.fromMillis(raw.dataPagamento.toMillis()) } : {}) };
@@ -80,6 +87,7 @@ test('actual webhook Admin transaction accepts only Admin sentinel, confirms pay
   assert.ok(f.state.adminWrites[0].dataPagamento instanceof Date);
   assert.equal(f.raw().status, 'pago'); assert.equal(f.raw().confirmada, true); assert.equal('expiraEmLimpeza' in f.raw(), false);
   assert.equal(f.state.retentionCalls, 1); assert.equal(f.state.remoteCalls, 0);
+  assert.equal(f.state.capacityChecks, 1);
 });
 
 test('actual webhook preserves existing Admin Timestamp rather than copying the initial Web Timestamp', async () => {

@@ -1,6 +1,7 @@
 import { FieldPath } from "firebase-admin/firestore";
+import { participantesCapacidade } from "./reservationCapacity";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
-import { reservaContaParaOcupacao } from "./reservaStatus";
+import { reservaContaParaDisponibilidade } from "./reservaStatus";
 
 type PackageSchedule = {
   id: string;
@@ -52,27 +53,14 @@ const reservationPackageIds = (reservation: Reservation) => new Set<string>([
     : []),
 ]);
 
-const reservedParticipants = (reservation: Reservation, packageId: string) => {
-  if (Array.isArray(reservation.gruposParticipacao)) {
-    const grouped = reservation.gruposParticipacao.reduce((total: number, group: Reservation) =>
-      Array.isArray(group.pacoteIds) && group.pacoteIds.map(String).includes(packageId)
-        ? total + quantity(group.participantes)
-        : total, 0);
-    if (grouped > 0) return grouped;
-  }
-  return Math.max(quantity(reservation.participantes),
-    quantity(reservation.adultos) + quantity(reservation.bariatrica)
-    + quantity(reservation.criancas) + quantity(reservation.naoPagante));
-};
-
 const extraCapacity = (day: DayAvailability, date: string, packageId: string, time?: string) => {
   const extras = day.vagasExtras ?? {};
   return quantity(extras[`geral::${date}`]) + quantity(extras[`${date}-${packageId}`])
     + (time ? quantity(extras[`geral::${date}::${time}`]) + quantity(extras[`${date}-${packageId}-${time}`]) : 0);
 };
 
-// Uma data aparece no calendário somente se ainda houver ao menos uma vaga
-// para cada experiência escolhida. A reserva final é revalidada após informar
+// Uma data aparece no calendÃ¡rio somente se ainda houver ao menos uma vaga
+// para cada experiÃªncia escolhida. A reserva final Ã© revalidada apÃ³s informar
 // a quantidade de pessoas, pois a agenda pode mudar enquanto o cliente conversa.
 export const availableSiteBookingSlots = (
   date: string,
@@ -95,7 +83,7 @@ export const availableSiteBookingSlots = (
 
   return listedTimes.flatMap<{ horario: string; vagasRestantes: number | null }>((time) => {
     if (isInterval) {
-      const end = Math.min(minutes(pack.horarioFim || "16:00") ?? 960, 900); // entrada até 15h
+      const end = Math.min(minutes(pack.horarioFim || "16:00") ?? 960, 900); // entrada atÃ© 15h
       if (isToday && currentMinutes >= end) return [];
     } else {
       const slotMinutes = minutes(time);
@@ -106,14 +94,14 @@ export const availableSiteBookingSlots = (
     const capacity = quantity(pack.limite);
     if (capacity === 0) return [{ horario: time, vagasRestantes: null }]; // sem limite configurado
     const occupied = reservations.reduce((total, reservation) => {
-      if (!reservaContaParaOcupacao(reservation)) return total;
+      if (!reservaContaParaDisponibilidade(reservation)) return total;
       const ids = reservationPackageIds(reservation);
       if (!ids.has(pack.id) && !(ids.size === 0 && normalize(reservation.atividade).includes(normalize(pack.nome)))) return total;
       if (!isInterval) {
         const reservationTime = String(reservation.horariosPorPacote?.[pack.id] ?? reservation.horario ?? reservation.Horario ?? "").trim();
         if (reservationTime !== time) return total;
       }
-      return total + reservedParticipants(reservation, pack.id);
+      return total + participantesCapacidade(reservation, pack.id);
     }, 0);
     const remaining = Math.max(0, capacity + extraCapacity(day, date, pack.id, time || undefined) - occupied);
     return remaining > 0 ? [{ horario: time, vagasRestantes: remaining }] : [];
@@ -135,19 +123,21 @@ export const consultarAgendaReservaSite = async (month: string, packageIds: stri
   const nextMonth = new Date(`${start}T12:00:00Z`);
   nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
   const end = nextMonth.toISOString().slice(0, 10);
-  const [packageDocs, dayDocs, reservationDocs] = await Promise.all([
+  const [packageDocs, dayDocs, reservationDocs, legacyReservationDocs] = await Promise.all([
     db.getAll(...packageIds.map((id) => db.collection("pacotes").doc(id))),
     db.collection("disponibilidade")
       .where(FieldPath.documentId(), ">=", start).where(FieldPath.documentId(), "<", end).get(),
     db.collection("reservas").where("data", ">=", start).where("data", "<", end).get(),
+    db.collection("reservas").where("Data", ">=", start).where("Data", "<", end).get(),
   ]);
   const packages = packageDocs.filter((doc) => doc.exists).map((doc) => ({ id: doc.id, ...doc.data() } as PackageSchedule));
   if (packages.length !== packageIds.length) throw new Error("SITE_BOOKING_PACKAGE_NOT_FOUND");
   const days = new Map(dayDocs.docs.map((doc) => [doc.id, doc.data() as DayAvailability]));
   const reservations = new Map<string, Reservation[]>();
-  reservationDocs.docs.forEach((doc) => {
-    const reservation = doc.data();
-    const date = String(reservation.data ?? "");
+  new Map([...reservationDocs.docs, ...legacyReservationDocs.docs].map((doc) => [doc.id, doc])).forEach((doc) => {
+    const raw = doc.data();
+    const reservation: Reservation = { ...raw, status: raw.status ?? raw.Status };
+    const date = String(reservation.data ?? reservation.Data ?? "");
     reservations.set(date, [...(reservations.get(date) ?? []), reservation]);
   });
 

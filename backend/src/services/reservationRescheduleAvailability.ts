@@ -1,7 +1,7 @@
 import { createHash } from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
-import { reservaContaParaOcupacao, reservaEstaConfirmada } from "./reservaStatus";
+import { reservaContaParaDisponibilidade, reservaEstaConfirmada } from "./reservaStatus";
 
 type RecordData = Record<string, any>;
 export type RescheduleTarget = { data: string; horario?: string; horariosPorPacote?: Record<string, string> };
@@ -213,7 +213,7 @@ const loadAvailability = async (reservaId: string, rawTarget: RescheduleTarget, 
     if (!Number.isFinite(limit) || limit < 0 || !Number.isInteger(limit)) result.motivos.push(`${id}:CAPACIDADE_INVALIDA`);
     let occupied = 0;
     for (const other of others.values()) {
-      if (!reservaContaParaOcupacao({ ...other, status: other.status ?? other.Status })) continue;
+      if (!reservaContaParaDisponibilidade({ ...other, status: other.status ?? other.Status })) continue;
       if (!packageIds(other, packages, combos).includes(id)) continue;
       const occupiedTime = time(record(other.horariosPorPacote)[id] ?? other.horario ?? other.Horario);
       if (!interval && occupiedTime !== selectedTime) continue;

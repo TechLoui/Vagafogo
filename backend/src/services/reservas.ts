@@ -1,5 +1,4 @@
-import { db } from "./firebase";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { salvarReservaComCapacidade } from "./reservationCapacity";
 import { removerDadosCartao } from "./sensitiveData";
 import { v4 as uuidv4 } from "uuid";
 import { PerguntaPersonalizadaResposta } from "../types/perguntasPersonalizadas";
@@ -232,13 +231,9 @@ export async function criarReserva(payload: CriarReservaPayload): Promise<string
   const canalOrigem = atribuicaoNormalizada?.sourceChannel === "whatsapp" ? "whatsapp" : "site";
 
   const reservaId = reservaIdInformado?.trim() || uuidv4();
-  const reservaRef = doc(db, "reservas", reservaId);
-  if (reservaIdInformado && (await getDoc(reservaRef)).exists()) {
-    return reservaId;
-  }
   const camposRetencao = obterCamposRetencaoReservaNaCriacao({ status });
 
-  await setDoc(reservaRef, removerDadosCartao({
+  await salvarReservaComCapacidade(reservaId, removerDadosCartao({
     nome,
     ...(normalizarDataNascimento(dataNascimento) ? { dataNascimento: normalizarDataNascimento(dataNascimento) } : {}),
     cpf,

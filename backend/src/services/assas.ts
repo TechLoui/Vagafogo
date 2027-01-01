@@ -1,4 +1,5 @@
 import { urlPagamentoAsaas } from "./sensitiveData";
+import { ReservationCapacityError, validadeCapacidadePix } from "./reservationCapacity";
 import type { Request, Response } from "express";
 import {
   criarReserva,
@@ -1403,6 +1404,9 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
             ? `data:image/png;base64,${pixData.encodedImage}`
             : null;
           resposta.cobranca.expirationDate = pixData.expirationDate || null;
+          await updateDoc(doc(db, "reservas", reservaId), {
+            capacidadeReservadaAte: validadeCapacidadePix(pixData.expirationDate, data),
+          });
         } else {
           console.warn("⚠️ Não foi possível obter o QR Code PIX:");
         }
@@ -1449,6 +1453,10 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
       } catch (releaseError) {
         console.error("[pagamento] Falha ao liberar tentativa:");
       }
+    }
+    if (error instanceof ReservationCapacityError) {
+      res.status(409).json({ status: "erro", code: error.code, error: error.message });
+      return;
     }
     if (error instanceof AffiliateError) {
       res.status(error.status).json({ status: "erro", code: error.code, error: "O link de indicação expirou ou está indisponível. Abra novamente o link do parceiro." });

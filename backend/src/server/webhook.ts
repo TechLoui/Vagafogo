@@ -11,7 +11,8 @@ import { registrarResultadoCampanhaReserva } from "../services/whatsappCampaigns
 import { requestAgentService } from "../services/agentGateway";
 import { concluirLeadAgenteComReserva } from "../services/agentReservationTools";
 import { classificarDataDisparo, normalizarDataDisparo } from "../services/whatsappDispatchDate";
-import { normalizarStatusReserva } from "../services/reservaStatus";
+import { normalizarStatusReserva, reservaEstaConfirmada } from "../services/reservaStatus";
+import { conferirCapacidadeNaTransacao, ReservationCapacityError } from "../services/reservationCapacity";
 import { revalidateAffiliateWebhook } from "../services/affiliatesReferral";
 import { obterFirestoreAdmin } from "../services/firebaseAdmin";
 import { sinalizarPagamentoFiscal } from "../services/fiscalReservas";
@@ -486,7 +487,8 @@ export async function processarWebhookPagamento(payload: WebhookPayload) {
   const adminDb = obterFirestoreAdmin();
   if (adminDb) {
     const adminRef = adminDb.collection('reservas').doc(externalReference);
-    reservaExistente = await adminDb.runTransaction(async (tx) => {
+    try {
+      reservaExistente = await adminDb.runTransaction(async (tx) => {
       const current = await tx.get(adminRef);
       const data = current.data() as Record<string, any> | undefined;
       if (!data) throw new Error('RESERVATION_NOT_FOUND');
@@ -502,11 +504,29 @@ export async function processarWebhookPagamento(payload: WebhookPayload) {
         || String(data.asaasPaymentId ?? data.pagamentoId ?? '') !== payment?.id)) {
         throw new Error('AGENT_PIX_PAYMENT_REVALIDATION_FAILED');
       }
+      if (!reservaEstaConfirmada(data)) {
+        const dayRef = await conferirCapacidadeNaTransacao(adminDb, tx, externalReference, data, { confirmacao: true });
+        tx.set(dayRef, { checkoutCapacityRevision: AdminFieldValue.increment(1) }, { merge: true });
+      }
       // Retention returns a Web SDK sentinel for updateDoc callers. Admin
       // transactions require their own FieldValue and Timestamp instances.
       tx.update(adminRef, { ...paidPatch, expiraEmLimpeza: AdminFieldValue.delete(), dataPagamento: data.dataPagamento ?? new Date() });
       return data;
-    });
+      });
+    } catch (error) {
+      if (error instanceof ReservationCapacityError) {
+        await adminDb.runTransaction(async (tx) => {
+          const current = await tx.get(adminRef);
+          const data = current.data();
+          if (!data || reservaEstaConfirmada(data)
+            || /cancelad|estornad|refunded|chargeback/.test(normalizarStatusReserva(data.status))) return;
+          tx.update(adminRef, { status: "revisao_capacidade", confirmada: false,
+            pagamentoRecebidoRevisaoCapacidade: true, pagamentoRevisaoCapacidadeEm: new Date(),
+            pagamentoRevisaoCapacidadeMotivo: error.code, expiraEmLimpeza: AdminFieldValue.delete() });
+        });
+      }
+      throw error;
+    }
   } else {
     if (correctionId) throw new Error('FIREBASE_ADMIN_UNAVAILABLE');
     await updateDoc(reservaRef, paidPatch);

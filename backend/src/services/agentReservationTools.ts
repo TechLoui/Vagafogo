@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from "crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
-import { normalizarStatusReserva, reservaContaParaOcupacao, reservaEstaConfirmada } from "./reservaStatus";
+import { normalizarStatusReserva, reservaContaParaDisponibilidade, reservaEstaConfirmada } from "./reservaStatus";
 import { classeInfantil, mapaIdadesInteiras, regraIdade, validarIdadesPorTipo } from "./reservaIdades";
 import { validateAffiliateContext } from "./affiliatesReferral";
 import { cpfDoTitular, localizarReservasPorCpf, normalizarCpfConsulta } from "./publicBookingData";
 import { normalizarDataNascimento } from "./customerBirthday";
+import { relogioReserva, participantesCapacidade, pacoteIdsCapacidade } from "./reservationCapacity";
 
 type AgentAvailabilityInput = {
   dataNascimento?: unknown;
@@ -249,7 +250,7 @@ export const consultarReservaClienteAgente = async (input: {
   const canal = clean(input.canal, 20);
   const phone = canonicalLeadPhone(input.telefone);
   const cpf = normalizarCpfConsulta(input.cpf);
-  // Retomada do pós-pagamento pelo rascunho do agente, com vínculo conferido no servidor.
+  // Retomada do pÃ³s-pagamento pelo rascunho do agente, com vÃ­nculo conferido no servidor.
   if (typeof input.reservaId === "string" && /^[A-Za-z0-9_-]{8,128}$/.test(input.reservaId)) {
     const db = obterFirestoreAdmin();
     if (!db) throw new Error("FIREBASE_ADMIN_UNAVAILABLE");
@@ -524,21 +525,6 @@ const serializeQuestion = (question: Record<string, unknown>, packageId: string,
   };
 };
 
-const participantCountForPackage = (reservation: FirebaseFirestore.DocumentData, packageId: string) => {
-  if (Array.isArray(reservation.gruposParticipacao)) {
-    const fromGroups = reservation.gruposParticipacao.reduce((total: number, group: Record<string, unknown>) => {
-      const ids = Array.isArray(group.pacoteIds) ? group.pacoteIds.map(String) : [];
-      return ids.includes(packageId) ? total + nonNegativeInteger(group.participantes) : total;
-    }, 0);
-    if (fromGroups > 0) return fromGroups;
-  }
-  return Math.max(
-    nonNegativeInteger(reservation.participantes),
-    nonNegativeInteger(reservation.adultos) + nonNegativeInteger(reservation.bariatrica) +
-      nonNegativeInteger(reservation.criancas) + nonNegativeInteger(reservation.naoPagante),
-  );
-};
-
 const loadCustomerTypes = async (db: FirebaseFirestore.Firestore): Promise<CustomerType[]> => {
   const typeSnapshot = await db.collection("tipos_clientes").get();
   return typeSnapshot.docs.map((document) => {
@@ -759,13 +745,15 @@ export const simularReservaAgente = async (input: AgentAvailabilityInput) => {
         .filter(({ raw }) => raw.aceitaPet !== true)
         .map(({ raw }) => `${clean(raw.nome, 160)} nao aceita pets. Confirme que o pet nao sera levado.`)
     : [];
-  const [daySnapshot, reservationsSnapshot] = await Promise.all([
+  const [daySnapshot, reservationsSnapshot, legacyReservationsSnapshot] = await Promise.all([
     db.collection("disponibilidade").doc(date).get(),
     db.collection("reservas").where("data", "==", date).get(),
+    db.collection("reservas").where("Data", "==", date).get(),
   ]);
   const dayData = daySnapshot.exists ? daySnapshot.data()! : {};
   const weekday = new Date(`${date}T12:00:00-03:00`).getUTCDay();
   const reasons: string[] = [];
+  const clock = relogioReserva();
   const packageResults = packages.map(({ id, raw }) => {
     const name = clean(raw.nome, 160);
     const mode = clean(raw.modoHorario, 30) || "lista";
@@ -781,6 +769,8 @@ export const simularReservaAgente = async (input: AgentAvailabilityInput) => {
     if (mode !== "intervalo" && !selectedTime) packageReasons.push("HORARIO_OBRIGATORIO");
     if (selectedTime && mode !== "intervalo" && listedTimes.length && !listedTimes.includes(selectedTime)) packageReasons.push("HORARIO_FORA_DA_GRADE");
     if (selectedTime && mode !== "intervalo" && dayData.horarios?.[`${date}-${id}-${selectedTime}`] === false) packageReasons.push("HORARIO_BLOQUEADO");
+    if (mode !== "intervalo" && date === clock.data && selectedTime && (parseMinutes(selectedTime) ?? -1) <= clock.minutos) packageReasons.push("HORARIO_PASSADO");
+    if (mode === "intervalo" && date === clock.data && clock.minutos >= Math.min(parseMinutes(clean(raw.horarioFim, 20)) ?? 960, 900)) packageReasons.push("HORARIO_PASSADO");
     if (mode === "intervalo" && selectedTime) {
       const selectedMinutes = parseMinutes(selectedTime);
       const start = parseMinutes(clean(raw.horarioInicio, 20));
@@ -789,19 +779,20 @@ export const simularReservaAgente = async (input: AgentAvailabilityInput) => {
     }
 
     let occupied = 0;
-    reservationsSnapshot.docs.forEach((document) => {
-      const reservation = document.data();
-      if (!reservaContaParaOcupacao(reservation)) return;
+    new Map([...reservationsSnapshot.docs, ...legacyReservationsSnapshot.docs].map((document) => [document.id, document])).forEach((document) => {
+      const data = document.data();
+      const reservation: Record<string, any> = { ...data, status: data.status ?? data.Status };
+      if (!reservaContaParaDisponibilidade(reservation)) return;
       const ids = new Set<string>([
         ...(Array.isArray(reservation.pacoteIds) ? reservation.pacoteIds.map(String) : []),
         ...(Array.isArray(reservation.gruposParticipacao)
           ? reservation.gruposParticipacao.flatMap((group: Record<string, unknown>) => Array.isArray(group.pacoteIds) ? group.pacoteIds.map(String) : [])
           : []),
       ]);
-      if (!ids.has(id) && normalizeText(reservation.atividade) !== normalizeText(name)) return;
+      if (!ids.has(id) && !pacoteIdsCapacidade(reservation, allPackages.map((pack) => ({ id: pack.id, ...pack.raw })), combos.map((combo) => ({ id: combo.id, ...combo.raw }))).includes(id)) return;
       const reservationTime = clean(reservation.horariosPorPacote?.[id] ?? reservation.horario ?? reservation.Horario, 20);
       if (mode !== "intervalo" && reservationTime !== selectedTime) return;
-      occupied += participantCountForPackage(reservation, id);
+      occupied += participantesCapacidade(reservation, id);
     });
     const extrasRaw = dayData.vagasExtras ?? {};
     const extras = nonNegativeInteger(extrasRaw[`geral::${date}`], 10000) +
@@ -1320,8 +1311,8 @@ export const criarLinkPixExistenteAgente = async (input: {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
-      // A cobrança já existe. Recuperar apenas os dados do QR permite retomar
-      // uma falha temporária do provedor sem criar um segundo pagamento.
+      // A cobranÃ§a jÃ¡ existe. Recuperar apenas os dados do QR permite retomar
+      // uma falha temporÃ¡ria do provedor sem criar um segundo pagamento.
       const response = await fetch(`https://api.asaas.com/v3/payments/${encodeURIComponent(paymentId)}/pixQrCode`, {
         headers: { accept: "application/json", access_token: process.env.ASAAS_API_KEY ?? "" },
         signal: controller.signal,
@@ -2109,7 +2100,7 @@ const integrityTimestamp = (value: unknown) => {
 
 const maskedIntegrityPhone = (value: unknown) => {
   const phone = canonicalLeadPhone(value);
-  if (!phone) return "telefone não identificado";
+  if (!phone) return "telefone nÃ£o identificado";
   return `final ${phone.slice(-4)}`;
 };
 
@@ -2198,8 +2189,8 @@ export const diagnosticarIntegridadeAgente = async (periodoDiasValue: unknown = 
         id: `lead-confirmado-sem-reserva:${lead.id}`,
         tipo: "lead_confirmado_sem_reserva",
         severidade: "critica",
-        titulo: "Lead confirmado sem vínculo com a reserva",
-        descricao: `O lead do ${maskedIntegrityPhone(lead.data.telefone)} está convertido, mas não possui reservaId.`,
+        titulo: "Lead confirmado sem vÃ­nculo com a reserva",
+        descricao: `O lead do ${maskedIntegrityPhone(lead.data.telefone)} estÃ¡ convertido, mas nÃ£o possui reservaId.`,
         leadId: lead.id,
         detectadoEm: updatedAt ? new Date(updatedAt).toISOString() : undefined,
       });
@@ -2209,8 +2200,8 @@ export const diagnosticarIntegridadeAgente = async (periodoDiasValue: unknown = 
         id: `pagamento-pendente:${lead.id}`,
         tipo: "pagamento_pendente",
         severidade: "atencao",
-        titulo: "Pagamento pendente há mais de 2 horas",
-        descricao: `O ${maskedIntegrityPhone(lead.data.telefone)} está disponível para uma estratégia de recuperação.`,
+        titulo: "Pagamento pendente hÃ¡ mais de 2 horas",
+        descricao: `O ${maskedIntegrityPhone(lead.data.telefone)} estÃ¡ disponÃ­vel para uma estratÃ©gia de recuperaÃ§Ã£o.`,
         leadId: lead.id,
         detectadoEm: new Date(updatedAt).toISOString(),
       });
@@ -2257,7 +2248,7 @@ export const diagnosticarIntegridadeAgente = async (periodoDiasValue: unknown = 
         tipo: "reserva_confirmada_sem_lead",
         severidade: "critica",
         titulo: "Reserva paga sem lead convertido",
-        descricao: `A reserva ${reservation.id} foi confirmada pelo agente, mas o CRM não possui o lead finalizado correspondente (${maskedIntegrityPhone(phone)}).`,
+        descricao: `A reserva ${reservation.id} foi confirmada pelo agente, mas o CRM nÃ£o possui o lead finalizado correspondente (${maskedIntegrityPhone(phone)}).`,
         reservaId: reservation.id,
         detectadoEm: new Date(reservationAt).toISOString(),
       });
@@ -2271,7 +2262,7 @@ export const diagnosticarIntegridadeAgente = async (periodoDiasValue: unknown = 
         tipo: "confirmacao_whatsapp_erro",
         severidade: "critica",
         titulo: "Falha no agradecimento da reserva paga",
-        descricao: `A confirmação da reserva ${reservation.id} falhou: ${confirmationError}.`,
+        descricao: `A confirmaÃ§Ã£o da reserva ${reservation.id} falhou: ${confirmationError}.`,
         reservaId: reservation.id,
         detectadoEm: new Date(reservationAt).toISOString(),
       });
@@ -2280,8 +2271,8 @@ export const diagnosticarIntegridadeAgente = async (periodoDiasValue: unknown = 
         id: `confirmacao-pendente:${reservation.id}`,
         tipo: "confirmacao_whatsapp_pendente",
         severidade: "atencao",
-        titulo: "Agradecimento ainda não enviado",
-        descricao: `A reserva ${reservation.id} está paga há mais de 10 minutos sem confirmação no WhatsApp do cliente.`,
+        titulo: "Agradecimento ainda nÃ£o enviado",
+        descricao: `A reserva ${reservation.id} estÃ¡ paga hÃ¡ mais de 10 minutos sem confirmaÃ§Ã£o no WhatsApp do cliente.`,
         reservaId: reservation.id,
         detectadoEm: new Date(reservationAt).toISOString(),
       });
@@ -2297,7 +2288,7 @@ export const diagnosticarIntegridadeAgente = async (periodoDiasValue: unknown = 
       tipo: "aviso_nova_reserva_erro",
       severidade: "atencao",
       titulo: "Aviso interno de nova reserva falhou",
-      descricao: `O aviso da reserva ${document.id} para a equipe terminou em erro: ${clean(data.ultimoErro, 240) || "motivo não informado"}.`,
+      descricao: `O aviso da reserva ${document.id} para a equipe terminou em erro: ${clean(data.ultimoErro, 240) || "motivo nÃ£o informado"}.`,
       reservaId: document.id,
       detectadoEm: new Date(eventAt).toISOString(),
     });
