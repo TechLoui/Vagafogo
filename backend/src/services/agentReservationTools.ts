@@ -7,7 +7,7 @@ import { classeInfantil, mapaIdadesInteiras, regraIdade, validarIdadesPorTipo } 
 import { validateAffiliateContext } from "./affiliatesReferral";
 import { cpfDoTitular, localizarReservasPorCpf, normalizarCpfConsulta } from "./publicBookingData";
 import { normalizarDataNascimento } from "./customerBirthday";
-import { relogioReserva, participantesCapacidade, pacoteIdsCapacidade } from "./reservationCapacity";
+import { relogioReserva, participantesCapacidade, pacoteIdsCapacidade, horariosCapacidadeReserva } from "./reservationCapacity";
 
 type AgentAvailabilityInput = {
   reservaId?: unknown;
@@ -798,8 +798,7 @@ export const simularReservaAgente = async (input: AgentAvailabilityInput) => {
           : []),
       ]);
       if (!ids.has(id) && !pacoteIdsCapacidade(reservation, allPackages.map((pack) => ({ id: pack.id, ...pack.raw })), combos.map((combo) => ({ id: combo.id, ...combo.raw }))).includes(id)) return;
-      const reservationTime = clean(reservation.horariosPorPacote?.[id] ?? reservation.horario ?? reservation.Horario, 20);
-      if (mode !== "intervalo" && reservationTime !== selectedTime) return;
+      if (mode !== "intervalo" && !horariosCapacidadeReserva(reservation, id, allPackages.map((pack) => ({ id: pack.id, ...pack.raw }))).includes(selectedTime)) return;
       occupied += participantesCapacidade(reservation, id);
     });
     const extrasRaw = dayData.vagasExtras ?? {};

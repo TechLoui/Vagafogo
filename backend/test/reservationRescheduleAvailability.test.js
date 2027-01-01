@@ -106,16 +106,16 @@ test("consulta é somente leitura e snapshot não expõe CPF nem dados de cobran
   assert.equal(memory.data("disponibilidade/2026-11-02"), undefined);
 });
 
-test("exclui a própria reserva, considera confirmadas e ignora temporária aguardando ou exceção de capacidade", async () => {
+test("exclui a própria reserva e pendentes sem bloqueio, mas conta também as exceções manuais confirmadas", async () => {
   const memory = setup(original({ data: target.data, horario: "11:00", horariosPorPacote: { brunch: "11:00" } }), {
     "reservas/temporary": original({ data: target.data, horario: "11:00", status: "aguardando", confirmada: false, participantes: 100 }),
     "reservas/cancelled": original({ data: target.data, horario: "11:00", status: "cancelado", confirmada: true, participantes: 100 }),
     "reservas/educational": original({ data: target.data, horario: "11:00", naoConsomeDisponibilidade: true, participantes: 100 }),
   }, { limite: 2 });
   const result = await consultarRemarcacaoDisponivel("original", target, memory.deps);
-  assert.equal(result.disponivel, true);
-  assert.equal(result.pacotes[0].ocupadas, 0);
-  assert.equal(result.pacotes[0].vagasRestantes, 2);
+  assert.equal(result.disponivel, false);
+  assert.equal(result.pacotes[0].ocupadas, 100);
+  assert.equal(result.pacotes[0].vagasRestantes, 0);
 });
 
 test("pendente financeiro, cancelada, usada e reserva de exceção exigem atendimento sem mutação", async () => {

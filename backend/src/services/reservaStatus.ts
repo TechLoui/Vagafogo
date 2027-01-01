@@ -44,8 +44,10 @@ export const reservaContaParaOcupacao = (reserva?: ReservaStatusSnapshot) =>
 
 export const reservaContaParaDisponibilidade = (reserva?: ReservaStatusSnapshot, now = Date.now()) => {
   reserva = reserva ? { ...reserva, status: reserva.status ?? reserva.Status } : reserva;
-  if (reservaNaoConsomeDisponibilidade(reserva)) return false;
+  // Confirmed visitors occupy physical seats, including historical manual
+  // exceptions. A flag in a booking must never create additional capacity.
   if (reservaEstaConfirmada(reserva)) return true;
+  if (reservaNaoConsomeDisponibilidade(reserva)) return false;
   if (!["aguardando", "aguardando_pagamento", "pending", "processing", "processando", "em_analise", "em_processamento"]
     .includes(normalizarStatusReserva(reserva?.status))) return false;
   const value = reserva?.capacidadeReservadaAte as any;

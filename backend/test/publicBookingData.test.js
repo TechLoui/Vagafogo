@@ -14,7 +14,7 @@ test('ocupação pública agrega por atividade/horário e não expõe clientes o
   ];
   const result = resumirOcupacaoPublica(records);
   assert.deepEqual(result, [
-    { pacoteIds: ['brunch'], horario: '10:00', participantes: 6 },
+    { pacoteIds: ['brunch'], horario: '10:00', participantes: 106 },
     { pacoteIds: ['trilha'], horario: '11:00', participantes: 4 },
   ]);
   assert.doesNotMatch(JSON.stringify(result), /secret|Private|cpf|email|52998224725/);

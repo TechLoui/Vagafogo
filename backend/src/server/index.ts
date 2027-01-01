@@ -10,6 +10,7 @@ import webhookRouter, {
   processarWebhookPagamento,
 } from "./webhook";
 import apiRouter from "./api";
+import { adminReservasRouter } from "./adminReservas";
 import { fiscalRouter } from "./fiscal";
 import { iniciarFilaFiscal } from "../services/fiscalWorkflow";
 import { iniciarFiscalReservas } from "../services/fiscalReservas";
@@ -285,6 +286,7 @@ const consumeSiteChatRateLimit = (key: string, windowMs = SITE_CHAT_WINDOW_MS, m
 };
 
 app.use('/api/affiliates', affiliatesRouter);
+app.use('/admin/reservas', adminReservasRouter);
 
 app.get('/api/public/occupancy', async (req, res) => {
   const date = String(req.query.date ?? '');
@@ -1728,37 +1730,9 @@ app.use('/webhook', webhookRouter);
 app.use('/api', apiRouter);
 app.use('/crm/fiscal', fiscalRouter);
 
-// Endpoint para testar atualização de status (apenas para debug)
-app.post('/test-update-status/:reservaId', exigirAdminCrm, async (req, res) => {
-  try {
-    const { reservaId } = req.params;
-    const { status } = req.body;
-    
-    const { doc, getDoc, updateDoc } = await import('firebase/firestore');
-    const { db } = await import('../services/firebase');
-    
-    const reservaRef = doc(db, 'reservas', reservaId);
-    const reservaSnap = await getDoc(reservaRef);
-    const reservaAtual = reservaSnap.exists()
-      ? (reservaSnap.data() as Record<string, any>)
-      : {};
-    await updateDoc(reservaRef, {
-      status: status || 'pago',
-      dataPagamento: new Date(),
-      ...obterCamposRetencaoReservaNaAtualizacao({
-        status: status || 'pago',
-        confirmada: ['pago', 'confirmado'].includes(
-          (status || 'pago').toString().trim().toLowerCase()
-        ),
-        criadoEm: reservaAtual.criadoEm,
-      }),
-    });
-    
-    res.json({ success: true, message: `Status atualizado para: ${status || 'pago'}` });
-  } catch (error) {
-    console.error('Erro ao atualizar status:', error);
-    res.status(500).json({ error: 'Erro ao atualizar status' });
-  }
+// Old debugging entry point cannot confirm bookings outside the capacity gate.
+app.post('/test-update-status/:reservaId', exigirAdminCrm, (_req, res) => {
+  res.status(410).json({ error: 'Use a edição de reservas no painel para conferir as vagas e atualizar a reserva.', code: 'BOOKING_USE_ADMIN_EDITOR' });
 });
 
 // Endpoint para processar emails de confirmação

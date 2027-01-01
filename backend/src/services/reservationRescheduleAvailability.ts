@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { horariosCapacidadeReserva } from "./reservationCapacity";
 import { consultarReservasDia } from "./reservationDateQuery";
 import { normalizarDataDisparo } from "./whatsappDispatchDate";
 import { FieldValue } from "firebase-admin/firestore";
@@ -216,8 +217,7 @@ const loadAvailability = async (reservaId: string, rawTarget: RescheduleTarget, 
     for (const other of others.values()) {
       if (!reservaContaParaDisponibilidade({ ...other, status: other.status ?? other.Status })) continue;
       if (!packageIds(other, packages, combos).includes(id)) continue;
-      const occupiedTime = time(record(other.horariosPorPacote)[id] ?? other.horario ?? other.Horario);
-      if (!interval && occupiedTime !== selectedTime) continue;
+      if (!interval && !horariosCapacidadeReserva(other, id, [...packages].map(([id, raw]) => ({ id, ...raw }))).includes(selectedTime)) continue;
       occupied += participantsForPackage(other, id, false);
     }
     const extras = record(day.vagasExtras);

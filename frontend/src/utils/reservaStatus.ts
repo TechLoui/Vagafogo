@@ -2,6 +2,7 @@ type ReservaStatusSnapshot = {
   status?: unknown;
   confirmada?: unknown;
   naoConsomeDisponibilidade?: unknown;
+  capacidadeReservadaAte?: unknown;
 };
 
 const STATUS_CONFIRMADOS = new Set([
@@ -58,6 +59,16 @@ export const reservaNaoConsomeDisponibilidade = (reserva?: ReservaStatusSnapshot
 
 export const reservaContaParaOcupacao = (reserva?: ReservaStatusSnapshot) =>
   reservaEstaConfirmada(reserva) && !reservaNaoConsomeDisponibilidade(reserva);
+
+export const reservaContaParaDisponibilidade = (reserva?: ReservaStatusSnapshot, now = Date.now()) => {
+  if (reservaEstaConfirmada(reserva)) return true;
+  if (!reservaEhAguardandoPagamento(reserva)) return false;
+  const value = reserva?.capacidadeReservadaAte;
+  const timestamp = value as { toMillis?: () => number; toDate?: () => Date } | undefined;
+  const until = value instanceof Date ? value.getTime() : timestamp?.toMillis?.()
+    ?? timestamp?.toDate?.().getTime() ?? (typeof value === 'string' ? Date.parse(value) : NaN);
+  return Number.isFinite(until) && until > now;
+};
 
 export const reservaEhPreReserva = (reserva?: ReservaStatusSnapshot) => {
   if (reservaEstaConfirmada(reserva)) {

@@ -35,6 +35,19 @@ export const pacoteIdsCapacidade = (reservation: Data, packages: Data[], combos:
   }
   return [...selected];
 };
+export const horariosCapacidadeReserva = (reservation: Data, packageId: string, packages: Data[]) => {
+  const main = normalizarHorarioCapacidade(reservation.horario ?? reservation.Horario);
+  const mapped = normalizarHorarioCapacidade(reservation.horariosPorPacote?.[packageId]);
+  const pack = packages.find((item) => item.id === packageId);
+  if (!pack || pack.modoHorario === "intervalo") return [mapped || main].filter(Boolean);
+  const scheduled = pacoteIdsCapacidade(reservation, packages).filter((id) => {
+    const item = packages.find((candidate) => candidate.id === id);
+    return item && item.modoHorario !== "intervalo";
+  });
+  // Old manual edits could update the visible time without its per-package
+  // mirror. Until reconciled, neither affected slot may sell these seats again.
+  return scheduled.length <= 1 ? [...new Set([main, mapped].filter(Boolean))] : [mapped || main].filter(Boolean);
+};
 export const participantesCapacidade = (reservation: Data, packageId: string) => {
   const groups: Data[] = Array.isArray(reservation.gruposParticipacao) ? reservation.gruposParticipacao : [];
   const declared = Math.max(count(reservation.participantes ?? reservation.Participantes), sum(reservation.participantesPorTipo),
@@ -54,7 +67,7 @@ export class ReservationCapacityError extends Error {
 }
 
 export const validarCapacidadeReserva = (reservation: Data, packages: Data[], combos: Data[], day: Data, others: Data[],
-  options: { now?: Date; confirmacao?: boolean } = {}) => {
+  options: { now?: Date; confirmacao?: boolean; permitirHorarioPassado?: boolean } = {}) => {
   const now = options.now ?? new Date();
   const clock = relogioReserva(now);
   const date = String(reservation.data ?? reservation.Data ?? "");
@@ -85,8 +98,11 @@ export const validarCapacidadeReserva = (reservation: Data, packages: Data[], co
       if (!alreadyHeld && day.horarios?.[`${date}-${id}-${selectedTime}`] === false) {
         throw new ReservationCapacityError("BOOKING_SLOT_CLOSED", `O horário ${selectedTime} de ${name} está fechado. Escolha outro horário.`);
       }
-      if (!options.confirmacao && date === clock.data && minute(selectedTime) <= clock.minutos) {
+      if (!options.confirmacao && !options.permitirHorarioPassado && date === clock.data && minute(selectedTime) <= clock.minutos) {
         throw new ReservationCapacityError("BOOKING_TIME_UNAVAILABLE", `O horário ${selectedTime} de ${name} já passou. Escolha outro horário.`);
+      }
+      if (horariosCapacidadeReserva(reservation, id, packages).length > 1) {
+        throw new ReservationCapacityError("BOOKING_SCHEDULE_INCONSISTENT", "Os horários desta reserva estão divergentes. Atualize o horário antes de continuar.");
       }
     } else if (!options.confirmacao) {
       const end = normalizarHorarioCapacidade(pack.horarioFim || "16:00");
@@ -94,7 +110,7 @@ export const validarCapacidadeReserva = (reservation: Data, packages: Data[], co
       if (selectedTime && (minute(selectedTime) < minute(start) || minute(selectedTime) > Math.min(minute(end), 900))) {
         throw new ReservationCapacityError("BOOKING_TIME_UNAVAILABLE", `Escolha uma entrada dentro do funcionamento de ${name}.`);
       }
-      if (date === clock.data && clock.minutos >= Math.min(minute(end), 900)) {
+      if (!options.permitirHorarioPassado && date === clock.data && clock.minutos >= Math.min(minute(end), 900)) {
         throw new ReservationCapacityError("BOOKING_TIME_UNAVAILABLE", `O período de entrada de ${name} já terminou hoje.`);
       }
     }
@@ -107,8 +123,7 @@ export const validarCapacidadeReserva = (reservation: Data, packages: Data[], co
     const occupied = others.reduce((total, other) => {
       if (!reservaContaParaDisponibilidade({ ...other, status: other.status ?? other.Status }, now.getTime())
         || !pacoteIdsCapacidade(other, packages, combos).includes(id)) return total;
-      const otherTime = normalizarHorarioCapacidade(other.horariosPorPacote?.[id] ?? other.horario ?? other.Horario);
-      return total + (interval || otherTime === selectedTime ? participantesCapacidade(other, id) : 0);
+      return total + (interval || horariosCapacidadeReserva(other, id, packages).includes(selectedTime) ? participantesCapacidade(other, id) : 0);
     }, 0);
     if (requested > Math.max(0, capacity - occupied)) throw new ReservationCapacityError("BOOKING_CAPACITY_EXCEEDED",
       `Não há vagas suficientes para ${name}${interval ? " nesta data" : ` às ${selectedTime}`}. Restam ${Math.max(0, capacity - occupied)} vaga(s). Escolha outro horário ou data.`);
@@ -116,7 +131,7 @@ export const validarCapacidadeReserva = (reservation: Data, packages: Data[], co
 };
 
 export const conferirCapacidadeNaTransacao = async (db: FirebaseFirestore.Firestore, tx: FirebaseFirestore.Transaction,
-  reservationId: string, reservation: Data, options: { now?: Date; confirmacao?: boolean } = {}) => {
+  reservationId: string, reservation: Data, options: { now?: Date; confirmacao?: boolean; permitirHorarioPassado?: boolean } = {}) => {
   const date = String(reservation.data ?? reservation.Data ?? "");
   const dayRef = db.collection("disponibilidade").doc(date);
   const [packs, combos, day, current] = await Promise.all([

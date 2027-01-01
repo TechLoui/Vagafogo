@@ -1,7 +1,7 @@
 import { FieldPath } from "firebase-admin/firestore";
 import { consultarReservasPeriodo } from "./reservationDateQuery";
 import { normalizarDataDisparo } from "./whatsappDispatchDate";
-import { participantesCapacidade } from "./reservationCapacity";
+import { participantesCapacidade, horariosCapacidadeReserva } from "./reservationCapacity";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
 import { reservaContaParaDisponibilidade } from "./reservaStatus";
 
@@ -100,8 +100,7 @@ export const availableSiteBookingSlots = (
       const ids = reservationPackageIds(reservation);
       if (!ids.has(pack.id) && !(ids.size === 0 && normalize(reservation.atividade).includes(normalize(pack.nome)))) return total;
       if (!isInterval) {
-        const reservationTime = String(reservation.horariosPorPacote?.[pack.id] ?? reservation.horario ?? reservation.Horario ?? "").trim();
-        if (reservationTime !== time) return total;
+        if (!horariosCapacidadeReserva(reservation, pack.id, [pack]).includes(time)) return total;
       }
       return total + participantesCapacidade(reservation, pack.id);
     }, 0);

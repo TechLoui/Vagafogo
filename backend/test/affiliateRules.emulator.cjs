@@ -93,6 +93,19 @@ test('approved legacy admin and authenticated backend keep access while stale or
   }
 });
 
+test('browser administrators cannot bypass the capacity API by creating or structurally editing reservations', async () => {
+  const owner = database('owner');
+  await assertFails(setDoc(doc(owner, 'reservas/direct-create'), { status: 'confirmado', participantes: 99 }));
+  for (const patch of [{ data: '2099-01-02' }, { horario: '11:00' }, { participantes: 99 },
+    { horariosPorPacote: { brunch: '11:00' } }, { status: 'confirmado' }, { naoConsomeDisponibilidade: true }]) {
+    await assertFails(updateDoc(doc(owner, 'reservas/private'), patch));
+  }
+  await assertSucceeds(updateDoc(doc(owner, 'reservas/private'), { chegou: false }));
+  const backend = database('vagafogo-server-backend', { serverBackend: true });
+  await assertSucceeds(setDoc(doc(backend, 'reservas/backend-create'), { status: 'confirmado', participantes: 2 }));
+  await assertSucceeds(updateDoc(doc(backend, 'reservas/backend-create'), { horario: '11:00' }));
+});
+
 test('public catalog remains readable and cannot be mutated without administrative approval', async () => {
   const anonymous = database();
   for (const name of ['pacotes', 'combos', 'tipos_clientes', 'disponibilidade']) {

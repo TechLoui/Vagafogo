@@ -103,3 +103,13 @@ test('validade do Pix sem fuso usa Brasília e não libera uma cobrança de vali
   assert.equal(validadeCapacidadePix(undefined, '2099-12-01', NOW).toISOString(), '2099-08-11T02:59:59.999Z');
   assert.equal(validadeCapacidadePix('2099-08-09', DATE, NOW).toISOString(), '2099-08-10T02:59:59.999Z');
 });
+
+
+test('horários divergentes ocupam os dois horários até o reparo e não podem entrar no checkout', () => {
+  const legacy = booking({ status: 'pago', horariosPorPacote: { brunch: '13:00' } });
+  assert.throws(() => check(booking(), [legacy]), code('BOOKING_CAPACITY_EXCEEDED'));
+  assert.throws(() => check(booking({ horario: '13:00' }), [legacy]), code('BOOKING_CAPACITY_EXCEEDED'));
+  assert.throws(() => check(booking({ horariosPorPacote: { brunch: '13:00' } })), code('BOOKING_SCHEDULE_INCONSISTENT'));
+  const multiple = [{ ...PACKS[0] }, { id: 'outro', nome: 'Outro', limite: 3, horarios: ['11:00', '13:00'] }];
+  assert.doesNotThrow(() => validarCapacidadeReserva(booking({ pacoteIds: ['brunch', 'outro'], horariosPorPacote: { brunch: '11:00', outro: '13:00' } }), multiple, [], {}, [], { now: NOW }));
+});

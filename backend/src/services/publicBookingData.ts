@@ -1,6 +1,6 @@
 import { createHash } from "crypto";
 import { consultarReservasDia } from "./reservationDateQuery";
-import { participantesCapacidade } from "./reservationCapacity";
+import { participantesCapacidade, horariosCapacidadeReserva } from "./reservationCapacity";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
 import { reservaContaParaDisponibilidade } from "./reservaStatus";
 
@@ -33,12 +33,13 @@ export const resumirOcupacaoPublica = (reservations: RecordData[], packages: Rec
     for (const id of packageIds(reservation, packages)) {
       const amount = participantesCapacidade(reservation, id);
       if (amount <= 0) continue;
-      const rawTime = String(reservation.horariosPorPacote?.[id] ?? reservation.horario ?? reservation.Horario ?? "").trim();
-      const time = /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(rawTime) ? rawTime.padStart(5, "0") : "";
-      const key = `${id}__${time}`;
-      const bucket = buckets.get(key) ?? { pacoteIds: [id], horario: time, participantes: 0 };
-      bucket.participantes += amount;
-      buckets.set(key, bucket);
+      const times = horariosCapacidadeReserva(reservation, id, packages);
+      for (const time of times.length ? times : [""]) {
+        const key = `${id}__${time}`;
+        const bucket = buckets.get(key) ?? { pacoteIds: [id], horario: time, participantes: 0 };
+        bucket.participantes += amount;
+        buckets.set(key, bucket);
+      }
     }
   }
   return [...buckets.values()].sort((a, b) => `${a.pacoteIds[0]}${a.horario}`.localeCompare(`${b.pacoteIds[0]}${b.horario}`));

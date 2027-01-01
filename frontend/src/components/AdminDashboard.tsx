@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import React from 'react';
 import type { IconType } from 'react-icons';
@@ -9,7 +9,7 @@ import { auth, db, storage } from '../../firebase';
 import { deleteObject, getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import {
   normalizarStatusReserva as normalizarStatus,
-  reservaContaParaOcupacao,
+  reservaContaParaDisponibilidade,
   reservaEhAguardandoPagamento,
   reservaEhAtivaNoPainel,
   reservaEhPreReserva as reservaTemStatusPreReserva,
@@ -18,6 +18,7 @@ import {
 import { camposRegistroPagamentoManual, pagamentoAsaasNoEditor } from '../utils/registroPagamentoManual';
 import { reservaManualNaExibicao } from '../utils/classificacaoPagamentoReserva';
 import { normalizarDataNascimento } from '../utils/customerBirthday';
+import { observarReservasDia } from '../utils/observarReservasDia';
 import { preencherReservaAsaas } from '../utils/preenchimentoReservaAsaas';
 import { RegistroPagamentoAsaas, ReservaRespostasEditor } from './RegistroPagamentoAsaas';
 import {
@@ -121,6 +122,16 @@ const adminRequestHeaders = async (json = false): Promise<Record<string, string>
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error('Sua sessão expirou. Entre novamente para continuar.');
   return { Authorization: `Bearer ${token}`, ...(json ? { 'Content-Type': 'application/json' } : {}) };
+};
+
+const salvarReservaPelaApi = async (id: string, reserva: Record<string, unknown>, criar: boolean, expectedRevision: number, somenteAgenda = false) => {
+  const response = await fetch(`${API_BASE}/admin/reservas/${encodeURIComponent(id)}${somenteAgenda ? '/agenda' : ''}`, {
+    method: somenteAgenda ? 'PATCH' : 'PUT', headers: await adminRequestHeaders(true),
+    body: JSON.stringify({ reserva, criar, expectedRevision }),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.success !== true) throw new Error(result.error || 'Não foi possível conferir as vagas e salvar a reserva.');
+  return result as { id: string; bookingRevision: number };
 };
 
 const emailTemplateConfirmacaoPadrao =
@@ -563,6 +574,7 @@ interface TipoCliente {
 }
 
 interface Reserva {
+  bookingRevision?: number;
   dataNascimento?: string;
   whatsappMarketingOptIn?: boolean;
   whatsappMarketingOptInAtualizadoEm?: Date;
@@ -1767,6 +1779,11 @@ export default function AdminDashboard() {
   > | null>(null);
 
   const [modalReserva, setModalReserva] = useState(false);
+  const [etapaReservaManual, setEtapaReservaManual] = useState(0);
+  const [salvandoReserva, setSalvandoReserva] = useState(false);
+  const reservaSaveLockRef = useRef(false);
+  const novaReservaIdRef = useRef<string | null>(null);
+  useEffect(() => { setEtapaReservaManual(0); novaReservaIdRef.current = null; }, [modalReserva]);
   const [modalResumoDia, setModalResumoDia] = useState(false);
 
   const [isEditingReserva, setIsEditingReserva] = useState(false);
@@ -2474,7 +2491,7 @@ export default function AdminDashboard() {
     if (!dataReserva) return [];
 
     return reservasDataEmEdicao.filter((reserva) => {
-      if (!reservaContaParaOcupacao(reserva)) return false;
+      if (!reservaContaParaDisponibilidade(reserva)) return false;
       if (isEditingReserva && editReserva?.id && reserva.id === editReserva.id) return false;
       return normalizarDataReserva(reserva.data) === dataReserva;
     });
@@ -3540,225 +3557,26 @@ export default function AdminDashboard() {
   // Reservas Logic
 
   useEffect(() => {
-
-    const formatted = dayjs(selectedDate).format('YYYY-MM-DD');
-    const nextDay = dayjs(selectedDate).add(1, 'day').format('YYYY-MM-DD');
-    const dayStart = dayjs(selectedDate).startOf('day');
-    const dayEnd = dayjs(selectedDate).add(1, 'day').startOf('day');
-    const hoje = dayjs().format('YYYY-MM-DD');
-    const diaEhHoje = formatted === hoje;
-
-    console.log('🔍 Observando reservas para:', formatted);
-
-    const baseRef = collection(db, 'reservas');
-    const qString = query(baseRef, where('data', '>=', formatted), where('data', '<', nextDay));
-    const qTimestamp = query(
-      baseRef,
-      where('data', '>=', Timestamp.fromDate(dayStart.toDate())),
-      where('data', '<', Timestamp.fromDate(dayEnd.toDate()))
-    );
-
-    let reservasString: Reserva[] = [];
-    let reservasTimestamp: Reserva[] = [];
-    let primeiraLeituraString = true;
-    let primeiraLeituraTimestamp = true;
-
-    const notificarSeNovaReservaHoje = (novasReservas: Reserva[]) => {
-      if (!diaEhHoje) return;
-
-      const novasVisiveis = novasReservas.filter((reserva) => {
-        return reservaEstaConfirmada(reserva);
-      });
-
-      if (novasVisiveis.length === 0) return;
-
-      exibirNotificacaoNovaReserva(novasVisiveis[0]);
-    };
-
-    const atualizarReservas = () => {
-      if (primeiraLeituraString || primeiraLeituraTimestamp) return;
-      const mapa = new Map<string, Reserva>();
-      [...reservasString, ...reservasTimestamp].forEach((reserva) => {
-        const id = reserva.id ?? `${reserva.nome}-${reserva.cpf}-${reserva.horario}-${normalizarDataReserva(reserva.data)}`;
-        mapa.set(id, reserva);
-      });
-
-      const combinadas = Array.from(mapa.values());
-      const reservasFiltradas = combinadas.filter((reserva) => {
-        if (normalizarDataReserva(reserva.data) !== formatted) {
-          return false;
-        }
-        return reservaEhAtivaNoPainel(reserva);
-      });
-
-      const preReservas = reservasFiltradas.filter((reserva) => statusEhPreReserva(reserva)).length;
-      console.log('✅ Reservas visíveis:', reservasFiltradas.length, '| Pré-reservas:', preReservas);
-
-      setAgendaDoDia({ dia: formatted, reservas: reservasFiltradas });
-    };
-
-    const unsubscribeString = onSnapshot(
-      qString,
-      (snapshot) => {
-        if (!primeiraLeituraString) {
-          const adicionadas = snapshot
-            .docChanges()
-            .filter((change) => change.type === 'added' && change.doc.metadata.hasPendingWrites === false)
-            .map((change) => {
-              const data = change.doc.data() as Reserva;
-              return {
-                id: change.doc.id,
-                ...data,
-                chegou: data.chegou === true,
-              };
-            });
-          notificarSeNovaReservaHoje(adicionadas);
-        }
-        primeiraLeituraString = false;
-
-        reservasString = snapshot.docs.map((docSnap) => {
-          const data = docSnap.data() as Reserva;
-          return {
-            id: docSnap.id,
-            ...data,
-            chegou: data.chegou === true,
-          };
-        });
-        atualizarReservas();
-      },
-      (error) => {
-        console.error('Erro ao escutar reservas (string):', error);
-        primeiraLeituraString = false;
-        reservasString = [];
-        atualizarReservas();
+    const date = dayjs(selectedDate).format('YYYY-MM-DD');
+    return observarReservasDia<Reserva>(db, date, (items, added) => {
+      setAgendaDoDia({ dia: date, reservas: items.filter(reservaEhAtivaNoPainel) });
+      if (date === dayjs().format('YYYY-MM-DD')) {
+        const confirmed = added.find(reservaEstaConfirmada);
+        if (confirmed) exibirNotificacaoNovaReserva(confirmed);
       }
-    );
-
-    const unsubscribeTimestamp = onSnapshot(
-      qTimestamp,
-      (snapshot) => {
-        if (!primeiraLeituraTimestamp) {
-          const adicionadas = snapshot
-            .docChanges()
-            .filter((change) => change.type === 'added' && change.doc.metadata.hasPendingWrites === false)
-            .map((change) => {
-              const data = change.doc.data() as Reserva;
-              return {
-                id: change.doc.id,
-                ...data,
-                chegou: data.chegou === true,
-              };
-            });
-          notificarSeNovaReservaHoje(adicionadas);
-        }
-        primeiraLeituraTimestamp = false;
-
-        reservasTimestamp = snapshot.docs.map((docSnap) => {
-          const data = docSnap.data() as Reserva;
-          return {
-            id: docSnap.id,
-            ...data,
-            chegou: data.chegou === true,
-          };
-        });
-        atualizarReservas();
-      },
-      (error) => {
-        console.error('Erro ao escutar reservas (timestamp):', error);
-        primeiraLeituraTimestamp = false;
-        reservasTimestamp = [];
-        atualizarReservas();
-      }
-    );
-
-    return () => {
-      unsubscribeString();
-      unsubscribeTimestamp();
-    };
-
+    }, (error) => {
+      console.error('Erro ao atualizar agenda:', error);
+      setFeedback({ type: 'error', message: 'Não foi possível atualizar a agenda completa. Atualize a página antes de alterar reservas.' });
+    });
   }, [selectedDate, exibirNotificacaoNovaReserva]);
 
   useEffect(() => {
-    if (!modalReserva || !editReserva?.data) {
-      setReservasDataEmEdicao([]);
-      return;
-    }
-
-    const dataStr = normalizarDataReserva(editReserva.data);
-    if (!dataStr) {
-      setReservasDataEmEdicao([]);
-      return;
-    }
-
-    const nextDay = dayjs(dataStr).add(1, 'day').format('YYYY-MM-DD');
-    const dayStart = dayjs(dataStr).startOf('day');
-    const dayEnd = dayjs(dataStr).add(1, 'day').startOf('day');
-    const baseRef = collection(db, 'reservas');
-    const qString = query(baseRef, where('data', '>=', dataStr), where('data', '<', nextDay));
-    const qTimestamp = query(
-      baseRef,
-      where('data', '>=', Timestamp.fromDate(dayStart.toDate())),
-      where('data', '<', Timestamp.fromDate(dayEnd.toDate()))
-    );
-
-    let reservasString: Reserva[] = [];
-    let reservasTimestamp: Reserva[] = [];
-
-    const atualizarReservasDataEmEdicao = () => {
-      const mapa = new Map<string, Reserva>();
-      [...reservasString, ...reservasTimestamp].forEach((reserva) => {
-        if (normalizarDataReserva(reserva.data) !== dataStr) return;
-        const id =
-          reserva.id ?? `${reserva.nome}-${reserva.cpf}-${reserva.horario}-${normalizarDataReserva(reserva.data)}`;
-        mapa.set(id, reserva);
-      });
-      setReservasDataEmEdicao(Array.from(mapa.values()));
-    };
-
-    const unsubscribeString = onSnapshot(
-      qString,
-      (snapshot) => {
-        reservasString = snapshot.docs.map((docSnap) => {
-          const data = docSnap.data() as Reserva;
-          return {
-            id: docSnap.id,
-            ...data,
-            chegou: data.chegou === true,
-          };
-        });
-        atualizarReservasDataEmEdicao();
-      },
-      (error) => {
-        console.error('Erro ao escutar reservas da data em edicao (string):', error);
-        reservasString = [];
-        atualizarReservasDataEmEdicao();
-      }
-    );
-
-    const unsubscribeTimestamp = onSnapshot(
-      qTimestamp,
-      (snapshot) => {
-        reservasTimestamp = snapshot.docs.map((docSnap) => {
-          const data = docSnap.data() as Reserva;
-          return {
-            id: docSnap.id,
-            ...data,
-            chegou: data.chegou === true,
-          };
-        });
-        atualizarReservasDataEmEdicao();
-      },
-      (error) => {
-        console.error('Erro ao escutar reservas da data em edicao (timestamp):', error);
-        reservasTimestamp = [];
-        atualizarReservasDataEmEdicao();
-      }
-    );
-
-    return () => {
-      unsubscribeString();
-      unsubscribeTimestamp();
-    };
+    const date = normalizarDataReserva(editReserva?.data);
+    if (!modalReserva || !date) { setReservasDataEmEdicao([]); return; }
+    return observarReservasDia<Reserva>(db, date, (items) => setReservasDataEmEdicao(items), (error) => {
+      console.error('Erro ao conferir agenda da edição:', error);
+      setFeedback({ type: 'error', message: 'A consulta da agenda falhou. As vagas serão conferidas novamente ao salvar.' });
+    });
   }, [editReserva?.data, modalReserva]);
 
   useEffect(() => {
@@ -4634,9 +4452,30 @@ export default function AdminDashboard() {
 
 
 
+  const [salvandoRemarcacao, setSalvandoRemarcacao] = useState(false);
+  const handleRemarcarReservaEmEdicao = async () => {
+    if (!isEditingReserva || !editReserva?.id || salvandoRemarcacao || reservaSaveLockRef.current) return;
+    const data = normalizarDataReserva(editReserva.data);
+    if (!data || !dayjs(data).isValid() || dayjs(data).isBefore(dayjs().startOf('day'))) {
+      setFeedback({ type: 'error', message: 'Escolha uma data válida a partir de hoje.' }); return;
+    }
+    if (requerHorarioEspecificoEmEdicao && (!editReserva.horario || !horariosDisponiveisPacotesEmEdicao.includes(editReserva.horario))) {
+      setFeedback({ type: 'error', message: 'Escolha um horário válido para a nova data.' }); return;
+    }
+    reservaSaveLockRef.current = true;
+    setSalvandoRemarcacao(true);
+    try {
+      await salvarReservaPelaApi(editReserva.id, { data, horario: editReserva.horario || '' }, false, editReserva.bookingRevision ?? 0, true);
+      setFeedback({ type: 'success', message: 'Data e horário atualizados na mesma reserva. Dados e pagamento preservados.' });
+      setModalReserva(false); setEditReserva(null); setReservaOriginalEmEdicao(null);
+    } catch (error) {
+      setFeedback({ type: 'error', message: error instanceof Error ? error.message : 'Não foi possível remarcar. Tente novamente.' });
+    } finally { setSalvandoRemarcacao(false); reservaSaveLockRef.current = false; }
+  };
+
   const handleSaveReserva = async () => {
 
-    if (!editReserva) return;
+    if (!editReserva || reservaSaveLockRef.current) return;
 
     if (!editReserva.data) {
       setFeedback({ type: 'error', message: 'Por favor, selecione a data da reserva.' });
@@ -4669,6 +4508,8 @@ export default function AdminDashboard() {
       if (quantidade > 0 || idadesGravadas.length > 0) idadesPorTipo[chave] = idadesValidas;
     }
 
+    reservaSaveLockRef.current = true;
+    setSalvandoReserva(true);
     try {
       const pacoteIdsSelecionados = Array.from(
         new Set(
@@ -4821,51 +4662,6 @@ export default function AdminDashboard() {
         return;
       }
 
-      let bloquearDiaPorExcedenteEducativo = false;
-      let reservaEducativaSemConsumirDisponibilidade = false;
-
-      if (typeof limiteParticipantesManualEmEdicao === 'number') {
-        const limiteAtual = Math.max(limiteParticipantesManualEmEdicao, 0);
-
-        if (participantes > limiteAtual) {
-          const dataReservaFormatada = dayjs(dataReservaNormalizada).format('DD/MM/YYYY');
-          const detalhesLimite = [
-            requerHorarioEspecifico &&
-            editReserva.horario &&
-            typeof limiteHorarioSelecionadoEmEdicao === 'number'
-              ? `Horario ${editReserva.horario}: referencia atual de ${Math.max(limiteHorarioSelecionadoEmEdicao, 0)} vaga(s).`
-              : null,
-            typeof vagasRestantesFaixaDiaEmEdicao === 'number'
-              ? `Data ${dataReservaFormatada}: referencia atual de ${Math.max(vagasRestantesFaixaDiaEmEdicao, 0)} vaga(s).`
-              : null,
-          ].filter(Boolean);
-
-          const desejaContinuarMesmoAssim = window.confirm(
-            [
-              'Esta reserva manual ultrapassa o limite regular de vagas.',
-              `Participantes informados: ${participantes}.`,
-              `Referencia disponivel agora: ${limiteAtual} vaga(s).`,
-              detalhesLimite.join('\n'),
-              'Deseja continuar mesmo assim?',
-            ]
-              .filter(Boolean)
-              .join('\n\n')
-          );
-
-          if (!desejaContinuarMesmoAssim) {
-            return;
-          }
-
-          if (editReserva.educativo === true) {
-            const desejaBloquearDia = window.confirm(
-              `A reserva educativa sera salva acima do limite regular para ${dataReservaFormatada}. Deseja fechar os agendamentos deste dia antes de concluir o cadastro?\n\nOK = cadastrar e bloquear o dia\nCancelar = cadastrar sem descontar das vagas e manter o dia aberto`
-            );
-            bloquearDiaPorExcedenteEducativo = desejaBloquearDia;
-            reservaEducativaSemConsumirDisponibilidade = !desejaBloquearDia;
-          }
-        }
-      }
-
       const mesaPrincipalEmEdicao = mesas.find((mesa) => mesa.id === editReserva.mesaPrincipalId);
       const mesaSecundariaEmEdicao = mesas.find((mesa) => mesa.id === editReserva.mesaSecundariaId);
 
@@ -4972,7 +4768,7 @@ export default function AdminDashboard() {
         participantes,
         valor: valorTotalReserva,
         status: statusAtual,
-        naoConsomeDisponibilidade: reservaEducativaSemConsumirDisponibilidade,
+        naoConsomeDisponibilidade: false,
         confirmada: reservaEstaConfirmada({
           status: statusAtual,
           confirmada: editReserva.confirmada,
@@ -4988,54 +4784,20 @@ export default function AdminDashboard() {
           : editReserva.origem,
       };
 
-      const reservaRef =
-        isEditingReserva && editReserva.id
-          ? doc(db, 'reservas', editReserva.id)
-          : doc(collection(db, 'reservas'));
-      const batch = writeBatch(db);
-
-      batch.set(reservaRef, payload, { merge: isEditingReserva });
-
-      if (bloquearDiaPorExcedenteEducativo) {
-        const refDisponibilidade = doc(db, 'disponibilidade', editReserva.data);
-        batch.set(refDisponibilidade, { data: editReserva.data, fechado: true }, { merge: true });
-      }
-
-      await batch.commit();
-
-      if (bloquearDiaPorExcedenteEducativo) {
-        if (dayjs(selectedDate).format('YYYY-MM-DD') === editReserva.data) {
-          setDiaFechado(true);
-        }
-        setFeedback({
-          type: 'success',
-          message: `Reserva educativa ${isEditingReserva ? 'atualizada' : 'cadastrada'} e dia ${dayjs(editReserva.data).format('DD/MM/YYYY')} bloqueado com sucesso!`,
-        });
-      } else if (reservaEducativaSemConsumirDisponibilidade) {
-        setFeedback({
-          type: 'success',
-          message: `Reserva educativa ${isEditingReserva ? 'atualizada' : 'cadastrada'} sem descontar das vagas do dia.`,
-        });
-      } else if (isEditingReserva) {
-        setFeedback({
-          type: 'success',
-          message: statusEhPreReserva(payload) ? 'Pré-reserva atualizada!' : 'Reserva atualizada com sucesso!',
-        });
-      } else {
-        setFeedback({
-          type: 'success',
-          message: statusEhPreReserva(payload)
-            ? 'Pré-reserva cadastrada com sucesso!'
-            : 'Reserva manual cadastrada com sucesso!',
-        });
-      }
+      const reservaId = isEditingReserva && editReserva.id
+        ? editReserva.id : (novaReservaIdRef.current ??= doc(collection(db, 'reservas')).id);
+      await salvarReservaPelaApi(reservaId, payload, !isEditingReserva, editReserva.bookingRevision ?? 0);
+      setFeedback({ type: 'success', message: isEditingReserva ? 'Reserva atualizada com sucesso!' : 'Reserva manual cadastrada com sucesso!' });
 
       setModalReserva(false);
       setEditReserva(null);
       setReservaOriginalEmEdicao(null);
     } catch (error) {
       console.error('Erro ao salvar reserva:', error);
-      setFeedback({ type: 'error', message: 'Erro ao salvar reserva.' });
+      setFeedback({ type: 'error', message: error instanceof Error ? error.message : 'Erro ao salvar reserva.' });
+    } finally {
+      reservaSaveLockRef.current = false;
+      setSalvandoReserva(false);
     }
   };
   // Pacotes Logic
@@ -10915,9 +10677,19 @@ export default function AdminDashboard() {
 
                 </div>
 
-                <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto bg-slate-50/40 px-4 py-5 sm:px-6">
+                <nav aria-label="Etapas da reserva" className="admin-reservation-steps">
+                  {['Visitante e data', 'Experiências', 'Participantes', 'Valor e preferências'].map((nome, index) => <button type="button" key={nome} aria-current={etapaReservaManual === index ? 'step' : undefined} onClick={() => setEtapaReservaManual(index)}><span>{index + 1}</span>{nome}</button>)}
+                </nav>
+                <div key={etapaReservaManual} className="admin-reservation-body grid min-h-0 flex-1 content-start gap-5 overflow-y-auto bg-slate-50/40 px-4 py-5 sm:px-6">
 
-                  <div className="grid gap-5 md:grid-cols-2">
+                  {isEditingReserva && etapaReservaManual === 0 && <section className="rounded-2xl border border-blue-200 bg-blue-50 p-4 space-y-3">
+                    <h5 className="font-semibold text-slate-900">Alterar dia e horário</h5>
+                    <p className="text-sm text-slate-600">Escolha a nova data no calendário abaixo e o horário aqui. A reserva sai do dia anterior e mantém cliente, valor e pagamento.</p>
+                    {requerHorarioEspecificoEmEdicao && <label className="block text-sm font-medium">Novo horário<select className="mt-1 block w-full rounded-xl border border-slate-300 bg-white p-3" value={editReserva.horario || ''} onChange={e => setEditReserva({ ...editReserva, horario: e.target.value })}><option value="">Selecione</option>{horariosDisponiveisPacotesEmEdicao.map(h => <option key={h} value={h}>{h}</option>)}</select></label>}
+                    <button type="button" disabled={salvandoRemarcacao} onClick={handleRemarcarReservaEmEdicao} className="min-h-11 rounded-xl bg-blue-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">{salvandoRemarcacao ? 'Salvando…' : 'Salvar nova data e horário'}</button>
+                  </section>}
+                  <div hidden={etapaReservaManual !== 0} className="min-w-0"><div className="grid gap-5 md:grid-cols-2">
+
 <label className="text-xs font-semibold uppercase text-slate-500">Data de nascimento do titular (opcional)<input type="date" autoComplete="bday" max={new Intl.DateTimeFormat('en-CA', {timeZone:'America/Sao_Paulo'}).format(new Date())} value={editReserva.dataNascimento || ''} onChange={(event) => setEditReserva({...editReserva, dataNascimento:event.target.value})} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
 <label className="flex items-start gap-2 text-xs text-slate-600"><input type="checkbox" checked={editReserva.whatsappMarketingOptIn === true} onChange={(event) => setEditReserva({...editReserva, whatsappMarketingOptIn:event.target.checked, whatsappMarketingOptInAtualizadoEm:new Date()})} />O titular autorizou receber novidades e promoções de aniversário pelo WhatsApp.</label>
 
@@ -10997,9 +10769,9 @@ export default function AdminDashboard() {
 
                   </label>
 
-                  </div>
+                  </div></div>
 
-                  <div className="admin-manual-section admin-manual-section--packages md:col-span-2 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <div hidden={etapaReservaManual !== 1} className="min-w-0"><div className="admin-manual-section admin-manual-section--packages md:col-span-2 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
 
                     <div className="admin-manual-section__header">
                       <div className="admin-manual-section__heading">
@@ -11130,15 +10902,15 @@ export default function AdminDashboard() {
                         </select>
                         <span className="mt-2 block text-[11px] font-normal text-slate-500">
                           {typeof limiteHorarioSelecionadoEmEdicao === 'number'
-                            ? `Referencia regular: ${Math.max(limiteHorarioSelecionadoEmEdicao, 0)} vaga(s). Se precisar exceder, vamos pedir confirmacao antes de salvar.`
+                            ? `Referencia regular: ${Math.max(limiteHorarioSelecionadoEmEdicao, 0)} vaga(s). As vagas serão revalidadas ao salvar. O limite não pode ser ultrapassado.`
                             : 'Mostramos todos os horarios compativeis, inclusive os que ja passaram ou estao lotados.'}
                         </span>
                       </label>
                     ) : null}
 
-                  </div>
+                  </div></div>
 
-                  <div className="admin-manual-section admin-manual-section--participants md:col-span-2 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <div hidden={etapaReservaManual !== 2} className="min-w-0"><div className="admin-manual-section admin-manual-section--participants md:col-span-2 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
 
                     <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
                       <div>
@@ -11267,9 +11039,9 @@ export default function AdminDashboard() {
                       </div>
                     )}
 
-                  </div>
+                  </div></div>
 
-                  <div className="md:col-span-2 hidden">
+                  <div hidden={etapaReservaManual !== 3} className="min-w-0"><div className="md:col-span-2 hidden">
 
                     <p className="text-xs font-semibold uppercase text-slate-500">Participantes</p>
 
@@ -11351,9 +11123,9 @@ export default function AdminDashboard() {
 
                     </div>
 
-                  </div>
+                  </div></div>
 
-                  <label className="hidden text-xs font-semibold uppercase text-slate-500">
+                  <div hidden={etapaReservaManual !== 3} className="min-w-0"><label className="hidden text-xs font-semibold uppercase text-slate-500">
 
                     Horário
 
@@ -11369,9 +11141,9 @@ export default function AdminDashboard() {
 
                     />
 
-                  </label>
+                  </label></div>
 
-                  <label className="hidden text-xs font-semibold uppercase text-slate-500">
+                  <div hidden={etapaReservaManual !== 3} className="min-w-0"><label className="hidden text-xs font-semibold uppercase text-slate-500">
 
                     Atividade
 
@@ -11395,11 +11167,11 @@ export default function AdminDashboard() {
 
                     </select>
 
-                  </label>
+                  </label></div>
 
 
 
-                  <label className="hidden text-xs font-semibold uppercase text-slate-500">
+                  <div hidden={etapaReservaManual !== 3} className="min-w-0"><label className="hidden text-xs font-semibold uppercase text-slate-500">
 
                     Área da mesa
 
@@ -11449,9 +11221,9 @@ export default function AdminDashboard() {
 
                     )}
 
-                  </label>
+                  </label></div>
 
-                  <label className="hidden text-xs font-semibold uppercase text-slate-500">
+                  <div hidden={etapaReservaManual !== 3} className="min-w-0"><label className="hidden text-xs font-semibold uppercase text-slate-500">
 
                     Mesa principal
 
@@ -11497,9 +11269,9 @@ export default function AdminDashboard() {
 
                     </select>
 
-                  </label>
+                  </label></div>
 
-                  <label className="hidden text-xs font-semibold uppercase text-slate-500">
+                  <div hidden={etapaReservaManual !== 3} className="min-w-0"><label className="hidden text-xs font-semibold uppercase text-slate-500">
 
                     Mesa complementar (opcional)
 
@@ -11557,9 +11329,9 @@ export default function AdminDashboard() {
 
                     </span>
 
-                  </label>
+                  </label></div>
 
-                  <div className="hidden md:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+                  <div hidden={etapaReservaManual !== 3} className="min-w-0"><div className="hidden md:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
 
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
@@ -11597,9 +11369,9 @@ export default function AdminDashboard() {
 
                     )}
 
-                  </div>
+                  </div></div>
 
-                  <label className="md:col-span-2 text-xs font-semibold uppercase text-slate-500">
+                  <div hidden={etapaReservaManual !== 3} className="min-w-0"><label className="md:col-span-2 text-xs font-semibold uppercase text-slate-500">
 
                     Valor total
 
@@ -11641,9 +11413,9 @@ export default function AdminDashboard() {
 
                     </span>
 
-                  </label>
+                  </label></div>
 
-                  <div className="admin-manual-preferences-grid md:col-span-2">
+                  <div hidden={etapaReservaManual !== 3} className="min-w-0"><div className="admin-manual-preferences-grid md:col-span-2">
                     <div className="admin-manual-choice-panel">
                       <div className="admin-manual-choice-panel__header">
                         <span className="admin-manual-choice-panel__icon">
@@ -11727,11 +11499,11 @@ export default function AdminDashboard() {
                       onRegistrar={() => setEditReserva({ ...editReserva, ...preencherReservaAsaas(editReserva, pacotesSelecionadosEmEdicao), pagamentoRegistradoNoAsaas: true })}
                       onMetodo={(formaPagamento) => setEditReserva({ ...editReserva, formaPagamento, formaPagamentoAutomatica: false })}
                     />}
-                  </div>
+                  </div></div>
 
                   {(editReserva.perguntasPersonalizadas?.length ?? 0) > 0 && <ReservaRespostasEditor respostas={editReserva.perguntasPersonalizadas ?? []} onChange={(perguntasPersonalizadas) => setEditReserva({ ...editReserva, perguntasPersonalizadas })} />}
 
-                  <div className="hidden">
+                  <div hidden={etapaReservaManual !== 3} className="min-w-0"><div className="hidden">
                   <div className="text-xs font-semibold uppercase text-slate-500">
 
                     Pet
@@ -11803,11 +11575,12 @@ export default function AdminDashboard() {
                     </label>
 
                   </div>
-                  </div>
+                  </div></div>
 
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-4 sm:px-6 py-4">
+                {etapaReservaManual > 0 && <button type="button" className="admin-reservation-back" onClick={() => setEtapaReservaManual(etapaReservaManual - 1)}>Voltar à etapa anterior</button>}
+                <div className="admin-reservation-footer flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50 px-4 sm:px-6 py-4">
 
                   <button
 
@@ -11827,13 +11600,15 @@ export default function AdminDashboard() {
 
                   <button
 
-                    onClick={handleSaveReserva}
+                    disabled={salvandoReserva || salvandoRemarcacao}
+                    aria-busy={salvandoReserva}
+                    onClick={() => etapaReservaManual < 3 ? setEtapaReservaManual(etapaReservaManual + 1) : handleSaveReserva()}
 
                     className="w-full sm:w-auto rounded-full bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
 
                   >
 
-                    Salvar reserva
+                    {salvandoReserva ? 'Conferindo vagas…' : etapaReservaManual < 3 ? 'Continuar' : 'Salvar reserva'}
 
                   </button>
 
