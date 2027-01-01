@@ -102,7 +102,11 @@ service cloud.firestore {
 
     // Public availability and reservation lookup are exposed as limited API DTOs.
     match /reservas/{documentId} {
-      allow read, write: if isPrivileged();
+      allow read, delete: if isPrivileged();
+      allow create: if isBackendService();
+      allow update: if isBackendService()
+        || (isCrmAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['chegou']));
     }
 
     // Campanhas e auditoria sao escritas somente pelo backend autenticado.
