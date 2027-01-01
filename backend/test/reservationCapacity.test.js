@@ -89,6 +89,14 @@ test('transação conta Data legada, converte Timestamp Web e não grava vaga se
   assert.equal('semValor' in fixture.records.get('reservas/new'), false);
 });
 
+test('Timestamp reservations use the same last seats as string reservations', async () => {
+  const fixture = createAffiliateFirestore({ 'pacotes/brunch': PACKS[0],
+    'reservas/timestamp': booking({ data: new Date(`${DATE}T12:00:00-03:00`), status: 'pago', participantes: 2 }),
+  });
+  await assert.rejects(salvarReservaComCapacidade('new', booking(), { db: fixture.db, now: NOW }), code('BOOKING_CAPACITY_EXCEEDED'));
+  assert.equal(fixture.records.has('reservas/new'), false);
+});
+
 test('validade do Pix sem fuso usa Brasília e não libera uma cobrança de validade desconhecida', () => {
   assert.equal(validadeCapacidadePix('2099-08-09 14:00:00', DATE).toISOString(), '2099-08-09T17:00:00.000Z');
   assert.equal(validadeCapacidadePix(undefined, DATE, NOW).toISOString(), '2099-08-11T02:59:59.999Z');

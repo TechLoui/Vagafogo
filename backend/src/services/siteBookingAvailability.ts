@@ -1,4 +1,6 @@
 import { FieldPath } from "firebase-admin/firestore";
+import { consultarReservasPeriodo } from "./reservationDateQuery";
+import { normalizarDataDisparo } from "./whatsappDispatchDate";
 import { participantesCapacidade } from "./reservationCapacity";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
 import { reservaContaParaDisponibilidade } from "./reservaStatus";
@@ -123,21 +125,20 @@ export const consultarAgendaReservaSite = async (month: string, packageIds: stri
   const nextMonth = new Date(`${start}T12:00:00Z`);
   nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
   const end = nextMonth.toISOString().slice(0, 10);
-  const [packageDocs, dayDocs, reservationDocs, legacyReservationDocs] = await Promise.all([
+  const [packageDocs, dayDocs, reservationDocs] = await Promise.all([
     db.getAll(...packageIds.map((id) => db.collection("pacotes").doc(id))),
     db.collection("disponibilidade")
       .where(FieldPath.documentId(), ">=", start).where(FieldPath.documentId(), "<", end).get(),
-    db.collection("reservas").where("data", ">=", start).where("data", "<", end).get(),
-    db.collection("reservas").where("Data", ">=", start).where("Data", "<", end).get(),
+    consultarReservasPeriodo(db, start, end),
   ]);
   const packages = packageDocs.filter((doc) => doc.exists).map((doc) => ({ id: doc.id, ...doc.data() } as PackageSchedule));
   if (packages.length !== packageIds.length) throw new Error("SITE_BOOKING_PACKAGE_NOT_FOUND");
   const days = new Map(dayDocs.docs.map((doc) => [doc.id, doc.data() as DayAvailability]));
   const reservations = new Map<string, Reservation[]>();
-  new Map([...reservationDocs.docs, ...legacyReservationDocs.docs].map((doc) => [doc.id, doc])).forEach((doc) => {
+  new Map(reservationDocs.docs.map((doc) => [doc.id, doc])).forEach((doc) => {
     const raw = doc.data();
     const reservation: Reservation = { ...raw, status: raw.status ?? raw.Status };
-    const date = String(reservation.data ?? reservation.Data ?? "");
+    const date = normalizarDataDisparo(reservation.data ?? reservation.Data);
     reservations.set(date, [...(reservations.get(date) ?? []), reservation]);
   });
 

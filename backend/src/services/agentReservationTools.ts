@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "crypto";
+import { consultarReservasDia } from "./reservationDateQuery";
 import { FieldValue } from "firebase-admin/firestore";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
 import { normalizarStatusReserva, reservaContaParaDisponibilidade, reservaEstaConfirmada } from "./reservaStatus";
@@ -746,10 +747,9 @@ export const simularReservaAgente = async (input: AgentAvailabilityInput) => {
         .filter(({ raw }) => raw.aceitaPet !== true)
         .map(({ raw }) => `${clean(raw.nome, 160)} nao aceita pets. Confirme que o pet nao sera levado.`)
     : [];
-  const [daySnapshot, reservationsSnapshot, legacyReservationsSnapshot] = await Promise.all([
+  const [daySnapshot, reservationsSnapshot] = await Promise.all([
     db.collection("disponibilidade").doc(date).get(),
-    db.collection("reservas").where("data", "==", date).get(),
-    db.collection("reservas").where("Data", "==", date).get(),
+    consultarReservasDia(db, date),
   ]);
   const dayData = daySnapshot.exists ? daySnapshot.data()! : {};
   const existingReservationId = clean(input.reservaId, 128);
@@ -783,7 +783,7 @@ export const simularReservaAgente = async (input: AgentAvailabilityInput) => {
     }
 
     let occupied = 0;
-    new Map([...reservationsSnapshot.docs, ...legacyReservationsSnapshot.docs].map((document) => [document.id, document])).forEach((document) => {
+    new Map(reservationsSnapshot.docs.map((document) => [document.id, document])).forEach((document) => {
       const data = document.data();
       const reservation: Record<string, any> = { ...data, status: data.status ?? data.Status };
       // Only the same pending reservation of the verified contact can be

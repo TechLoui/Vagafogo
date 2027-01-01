@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { consultarReservasDia } from "./reservationDateQuery";
 import { participantesCapacidade } from "./reservationCapacity";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
 import { reservaContaParaDisponibilidade } from "./reservaStatus";
@@ -52,12 +53,11 @@ export const publicBookingDateValid = (value: unknown): value is string => {
 export const consultarOcupacaoPublica = async (date: string) => {
   const db = obterFirestoreAdmin();
   if (!db) throw new Error("FIREBASE_ADMIN_UNAVAILABLE");
-  const [reservations, legacy, packages] = await Promise.all([
-    db.collection("reservas").where("data", "==", date).get(),
-    db.collection("reservas").where("Data", "==", date).get(),
+  const [reservations, packages] = await Promise.all([
+    consultarReservasDia(db, date),
     db.collection("pacotes").get(),
   ]);
-  const unique = new Map([...reservations.docs, ...legacy.docs].map((doc) => [doc.id, doc.data()]));
+  const unique = new Map(reservations.docs.map((doc) => [doc.id, doc.data()]));
   return resumirOcupacaoPublica([...unique.values()].map((data) => ({ ...data, status: data.status ?? data.Status })), packages.docs.map((doc) => ({ id: doc.id, ...doc.data() })));
 };
 

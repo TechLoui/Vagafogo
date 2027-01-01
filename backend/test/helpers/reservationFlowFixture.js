@@ -1,4 +1,5 @@
 const { Timestamp } = require("firebase-admin/firestore");
+const { matchesFirestore } = require('./firestoreCompare');
 
 function reservationFlowFixture(seed) {
   const rows = new Map();
@@ -47,10 +48,7 @@ function reservationFlowFixture(seed) {
       const docs = [...rows].filter(([key, data]) => key.startsWith(path + "/")
         && key.slice(path.length + 1).indexOf("/") === -1
         && filters.every(({ field, operation, value }) => {
-          if (operation === "==") return data[field] === value;
-          if (operation === ">=") return data[field] >= value;
-          if (operation === "<") return data[field] < value;
-          throw new Error("Unsupported query: " + operation);
+          return matchesFirestore(data[field], operation, value);
         })).slice(0, maximum).map(([key]) => snapshot(document(key)));
       return { docs, size: docs.length, empty: docs.length === 0, forEach: (fn) => docs.forEach(fn) };
     },

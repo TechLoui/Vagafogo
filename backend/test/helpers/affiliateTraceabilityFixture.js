@@ -1,5 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { reservationFlowFixture } = require('./reservationFlowFixture');
+const { matchesFirestore } = require('./firestoreCompare');
 
 // Keep one shared store for the real services' Admin SDK and Web SDK calls.
 // Extends the existing payment fixture without changing its other test users.
@@ -34,11 +35,7 @@ exports.affiliateTraceabilityFixture = (seed) => {
         && !key.slice(path.length + 1).includes('/') && key.slice(path.length + 1) > cursor
         && filters.every(({ field, operation, value: expected }) => {
           const actual = nested(value, field);
-          if (operation === '==') return actual === expected;
-          if (operation === '>=') return actual >= expected;
-          if (operation === '<') return actual < expected;
-          if (operation === 'in') return expected.includes(actual);
-          throw new Error('Unsupported fixture operation: ' + operation);
+          return matchesFirestore(actual, operation, expected);
         })).map(([key]) => document(key)).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).slice(0, maximum);
       const snapshots = await Promise.all(docs.map((ref) => ref.get()));
       return { docs: snapshots, size: snapshots.length, empty: snapshots.length === 0, forEach: (fn) => snapshots.forEach(fn) };

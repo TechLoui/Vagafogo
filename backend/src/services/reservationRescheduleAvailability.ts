@@ -1,4 +1,6 @@
 import { createHash } from "crypto";
+import { consultarReservasDia } from "./reservationDateQuery";
+import { normalizarDataDisparo } from "./whatsappDispatchDate";
 import { FieldValue } from "firebase-admin/firestore";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
 import { reservaContaParaDisponibilidade, reservaEstaConfirmada } from "./reservaStatus";
@@ -140,7 +142,7 @@ const loadAvailability = async (reservaId: string, rawTarget: RescheduleTarget, 
   if (!original.exists) throw new Error("RESCHEDULE_RESERVATION_NOT_FOUND");
   const reservation = original.data()!;
   const before: RescheduleSchedule = {
-    data: text(reservation.data ?? reservation.Data),
+    data: normalizarDataDisparo(reservation.data ?? reservation.Data),
     horario: time(reservation.horario ?? reservation.Horario) || text(reservation.horario ?? reservation.Horario) || null,
     horariosPorPacote: timeMap(reservation.horariosPorPacote),
   };
@@ -159,10 +161,9 @@ const loadAvailability = async (reservaId: string, rawTarget: RescheduleTarget, 
   if (result.motivos.length) return { result, reservation, reservationRef, db, dayRef: db.collection(collections.disponibilidade).doc(target.data) };
 
   const dayRef = db.collection(collections.disponibilidade).doc(target.data);
-  const [catalogSnapshot, comboSnapshot, daySnapshot, currentSnapshot, legacySnapshot] = await Promise.all([
+  const [catalogSnapshot, comboSnapshot, daySnapshot, currentSnapshot] = await Promise.all([
     readQuery(db.collection(collections.pacotes)), readQuery(db.collection(collections.combos)), readDoc(dayRef),
-    readQuery(db.collection(collections.reservas).where("data", "==", target.data)),
-    readQuery(db.collection(collections.reservas).where("Data", "==", target.data)),
+    consultarReservasDia(db, target.data, { transaction: tx, collectionName: collections.reservas }),
   ]);
   const packages = new Map(catalogSnapshot.docs.map((document) => [document.id, document.data()]));
   const combos = new Map(comboSnapshot.docs.map((document) => [document.id, document.data()]));
@@ -178,7 +179,7 @@ const loadAvailability = async (reservaId: string, rawTarget: RescheduleTarget, 
   const day = daySnapshot.data() || {};
   const clock = localClock((dependencies.now || Date.now)());
   const weekday = new Date(`${target.data}T12:00:00Z`).getUTCDay();
-  const others = new Map([...currentSnapshot.docs, ...legacySnapshot.docs].filter((document) => document.id !== reservaId).map((document) => [document.id, document.data()]));
+  const others = new Map(currentSnapshot.docs.filter((document) => document.id !== reservaId).map((document) => [document.id, document.data()]));
   const reasons: string[] = [];
   if (target.data < clock.date) reasons.push("DATA_PASSADA");
   if (day.fechado === true) reasons.push("DIA_FECHADO");

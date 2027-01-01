@@ -1,4 +1,5 @@
 import { obterFirestoreAdmin } from "./firebaseAdmin";
+import { consultarReservasDia } from "./reservationDateQuery";
 import { reservaContaParaDisponibilidade, reservaEstaConfirmada } from "./reservaStatus";
 
 type Data = Record<string, any>;
@@ -118,11 +119,11 @@ export const conferirCapacidadeNaTransacao = async (db: FirebaseFirestore.Firest
   reservationId: string, reservation: Data, options: { now?: Date; confirmacao?: boolean } = {}) => {
   const date = String(reservation.data ?? reservation.Data ?? "");
   const dayRef = db.collection("disponibilidade").doc(date);
-  const [packs, combos, day, current, legacy] = await Promise.all([
+  const [packs, combos, day, current] = await Promise.all([
     tx.get(db.collection("pacotes")), tx.get(db.collection("combos")), tx.get(dayRef),
-    tx.get(db.collection("reservas").where("data", "==", date)), tx.get(db.collection("reservas").where("Data", "==", date)),
+    consultarReservasDia(db, date, { transaction: tx }),
   ]);
-  const others = [...new Map([...current.docs, ...legacy.docs].filter((doc) => doc.id !== reservationId).map((doc) => [doc.id, doc.data()])).values()];
+  const others = [...new Map(current.docs.filter((doc) => doc.id !== reservationId).map((doc) => [doc.id, doc.data()])).values()];
   validarCapacidadeReserva(reservation, packs.docs.map((doc) => ({ id: doc.id, ...doc.data() })),
     combos.docs.map((doc) => ({ id: doc.id, ...doc.data() })), day.data() || {}, others, options);
   return dayRef;

@@ -1,4 +1,5 @@
 import { urlPagamentoAsaas } from "./sensitiveData";
+import { consultarReservasDia } from "./reservationDateQuery";
 import { ReservationCapacityError, validadeCapacidadePix } from "./reservationCapacity";
 import type { Request, Response } from "express";
 import {
@@ -841,15 +842,13 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
     );
 
     if (pacoteIdsSelecionados.length > 0) {
-      const reservasQuery = query(
-        collection(db, "reservas"),
-        where("data", "==", data)
-      );
-      const snapshot = await getDocs(reservasQuery);
+      const capacityDb = obterFirestoreAdmin();
+      if (!capacityDb) throw new Error("FIREBASE_ADMIN_UNAVAILABLE");
+      const snapshot = await consultarReservasDia(capacityDb, data);
       const reservasPorPacoteHorario: Record<string, number> = {};
       const reservasPorPacoteDia: Record<string, number> = {};
 
-      snapshot.forEach((docSnap) => {
+      snapshot.docs.forEach((docSnap) => {
         const dados = docSnap.data() as Record<string, any>;
         if (!reservaContaParaOcupacao(dados)) return;
         const horarioReserva = (dados.horario ?? dados.Horario ?? "")

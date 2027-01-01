@@ -1,6 +1,7 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const { FieldValue } = require("firebase-admin/firestore");
+const { matchesFirestore } = require('./helpers/firestoreCompare');
 const {
   consultarRemarcacaoDisponivel,
   aplicarRemarcacaoAutorizada,
@@ -35,12 +36,12 @@ const memoryDb = (seed, barrier = false) => {
   const collection = (name, filters = []) => ({
     kind: "query", name, filters,
     doc: (id) => ({ kind: "doc", id, path: `${name}/${id}`, get: async function () { return snapshot(this); } }),
-    where(field, operation, value) { assert.equal(operation, "=="); return collection(name, [...filters, [field, value]]); },
+    where(field, operation, value) { return collection(name, [...filters, [field, operation, value]]); },
     async get() { return querySnapshot(this); },
   });
   const querySnapshot = (query, register) => ({
     docs: [...rows.entries()].filter(([path, row]) => path.startsWith(`${query.name}/`)
-      && query.filters.every(([field, value]) => row.data[field] === value))
+      && query.filters.every(([field, operation, value]) => matchesFirestore(row.data[field], operation, value)))
       .map(([path]) => snapshot({ kind: "doc", id: path.slice(query.name.length + 1), path }, register)),
   });
   const apply = (operation) => {

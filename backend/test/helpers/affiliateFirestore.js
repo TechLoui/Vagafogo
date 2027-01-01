@@ -1,4 +1,5 @@
 const nested = (value, key) => key.split('.').reduce((current, part) => current?.[part], value);
+const { matchesFirestore } = require('./firestoreCompare');
 const copy = (value) => structuredClone(value);
 exports.createAffiliateFirestore = (initial = {}) => {
   const records = new Map(Object.entries(initial).map(([key, value]) => [key, copy(value)]));
@@ -13,13 +14,13 @@ exports.createAffiliateFirestore = (initial = {}) => {
   });
   const query = (path, filters = [], cursor = '', limit = Infinity) => ({
     doc: (id = `generated_${nextId++}`) => doc(`${path}/${id}`),
-    where: (key, op, value) => { if (op !== '==') throw new Error('test unsupported query'); return query(path, [...filters, [key, value]], cursor, limit); },
+    where: (key, op, value) => query(path, [...filters, [key, op, value]], cursor, limit),
     orderBy: () => query(path, filters, cursor, limit),
     startAfter: (value) => query(path, filters, typeof value === 'string' ? value : value.id, limit),
     limit: (value) => query(path, filters, cursor, value),
     get: async () => {
       const rows = [...records].filter(([key, value]) => key.startsWith(`${path}/`) && key.slice(path.length + 1).split('/').length === 1
-        && key.split('/').at(-1) > cursor && filters.every(([field, expected]) => nested(value, field) === expected))
+        && key.split('/').at(-1) > cursor && filters.every(([field, operation, expected]) => matchesFirestore(nested(value, field), operation, expected)))
         .sort(([left], [right]) => left.localeCompare(right)).slice(0, limit);
       const docs = await Promise.all(rows.map(([key]) => doc(key).get()));
       return { docs, size: docs.length, empty: docs.length === 0 };
