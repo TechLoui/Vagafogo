@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from "crypto";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
 import { leadPhoneVariants, simularReservaAgente, type CobrancaPixReservaCorrigida, type SnapshotPixReservaCorrigida } from "./agentReservationTools";
+import { conferirCapacidadeNaTransacao, validadeCapacidadePix } from "./reservationCapacity";
+import { FieldValue } from "firebase-admin/firestore";
 import { reservaEstaConfirmada } from "./reservaStatus";
 
 type Data = Record<string, any>;
@@ -74,6 +76,7 @@ export async function corrigirPixReservaAgente(input: AgentPixCorrectionInput, d
   if (oldOperation?.snapshot) snapshot = oldOperation.snapshot;
   else {
     const quote = await (dependencies.simularReserva ?? simularReservaAgente)({ ...requested,
+      reservaId, telefone: phone,
       temPet: raw.temPet, confirmouCarteirinhaBariatrica: raw.confirmouCarteirinhaBariatrica, perguntasPersonalizadas: raw.perguntasPersonalizadas });
     if (!quote.disponivel) throw new AgentPixCorrectionError("AGENT_PIX_AVAILABILITY_CHANGED", 409);
     if (!quote.prontoParaPagamento || cents(quote.valor) < 0) throw new AgentPixCorrectionError("AGENT_PIX_DATA_INCOMPLETE", 400);
@@ -106,11 +109,18 @@ export async function corrigirPixReservaAgente(input: AgentPixCorrectionInput, d
     if (!previous && reservaEstaConfirmada(currentData)) throw new AgentPixCorrectionError("AGENT_PIX_ALREADY_PAID", 409);
     if (/cancel|estorn|refund|chargeback/i.test(String(currentData.status ?? ""))) throw new AgentPixCorrectionError("AGENT_PIX_RESERVATION_CLOSED", 409);
     if (!previous && currentFingerprint(currentData) !== currentFingerprint(raw)) throw new AgentPixCorrectionError("AGENT_PIX_RESERVATION_CHANGED", 409);
+    const dayRef = await conferirCapacidadeNaTransacao(db, tx, reservaId, { ...currentData, ...snapshot }, { now: new Date(instant) });
+    const held = currentData.capacidadeReservadaAte;
+    const heldMillis = held?.toMillis?.() ?? held?.getTime?.() ?? Date.parse(String(held ?? ""));
+    const holdUntil = Number.isFinite(heldMillis) && heldMillis > instant ? held : validadeCapacidadePix(undefined, snapshot.data, new Date(instant));
+    tx.set(dayRef, { checkoutCapacityRevision: FieldValue.increment(1) }, { merge: true });
     tx.set(opRef, { reservaId, paymentId, requestHash, snapshot, oldValue: previous?.oldValue ?? raw.valor,
       originalFingerprint: previous?.originalFingerprint ?? currentFingerprint(raw), providerUpdated: previous?.providerUpdated ?? false,
       state: previous?.state ?? "processing", owner, leaseExpiresAt: instant + 300000, updatedAt: new Date(instant),
       ...(previous ? {} : { createdAt: new Date(instant) }) }, { merge: true });
-    tx.update(ref, { pixCorrectionOperationId: operationId, pixCorrectionState: "processing", pixCorrecaoPendente: true });
+    tx.update(ref, { pixCorrectionOperationId: operationId, pixCorrectionState: "processing", pixCorrecaoPendente: true,
+      capacidadeParticipantesEmCorrecao: Math.max(Number(currentData.participantes) || 0, Number(snapshot.participantes) || 0),
+      capacidadeReservadaAte: holdUntil });
     return true;
   });
   if (!acquired) return response("reconciling", {}, { code: "AGENT_PIX_CORRECTION_IN_PROGRESS" });
@@ -158,6 +168,7 @@ export async function corrigirPixReservaAgente(input: AgentPixCorrectionInput, d
     });
     const pix = await requestProvider("GET", "/pixQrCode");
     if (!text(pix.payload) || !text(pix.encodedImage)) throw new AgentPixCorrectionError("AGENT_PIX_QR_UNAVAILABLE", 503);
+    await ref.update({ capacidadeReservadaAte: validadeCapacidadePix(pix.expirationDate, snapshot.data, new Date(now())) });
     return response("updated", { status: payment.status, pixKey: pix.payload, qrCodeImage: `data:image/png;base64,${pix.encodedImage}`,
       expirationDate: pix.expirationDate ?? null });
   } catch (error) {

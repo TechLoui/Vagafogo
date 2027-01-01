@@ -14,7 +14,11 @@ const original = () => ({ nome: 'PRIVATE CUSTOMER', telefone: PHONE, cpf: 'PRIVA
 const input = (extra = {}) => ({ reservaId: ID, pagamentoId: PAY, telefone: PHONE, sessionId: 'whatsapp_' + PHONE, confirmouResumo: true,
   participantesPorTipo: { a: 12, c: 8 }, idadesPorTipo: { c: [8, 8, 10, 10, 10, 10, 10, 10] }, ...extra });
 function setup(options = {}) {
-  const fixture = affiliateTraceabilityFixture({ ['reservas/' + ID]: { ...original(), ...options.reservation } });
+  const fixture = affiliateTraceabilityFixture({ ['reservas/' + ID]: { ...original(), ...options.reservation },
+    'pacotes/brunch': { nome: 'Brunch', limite: 100, horarios: ['13:00'] },
+    'pacotes/trail': { nome: 'Trilha', limite: 100, modoHorario: 'intervalo', horarioInicio: '09:00', horarioFim: '16:00' },
+    'combos/combo': { nome: 'Brunch + Trilha', pacoteIds: ['brunch', 'trail'] },
+  });
   let provider = { id: PAY, externalReference: ID, billingType: 'PIX', status: 'PENDING', value: 2410, dueDate: '2099-12-09', split: [{ percentualValue: 1, walletId: 'preserve' }], ...options.payment };
   const calls = [], quotes = [];
   let putCount = 0, getCount = 0, qrCount = 0;
@@ -64,6 +68,15 @@ test('corrects only the same pending Pix and reservation after provider ACK, ign
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE|commissionRule|cpf|email|invoiceUrl|access_token/);
   await concluirSincronizacaoPixCorrigido(ID, result.operationId, f.deps);
   assert.equal(f.value('reservas/' + ID).pixCorrectionState, 'completed'); assert.equal(f.value('reservas/' + ID).pixCorrecaoPendente, false);
+});
+
+test('correction rechecks the last seats transactionally before changing the existing Pix', async () => {
+  const f = setup();
+  f.rows.set('pacotes/brunch', { nome: 'Brunch', limite: 19, horarios: ['13:00'] });
+  await assert.rejects(corrigirPixReservaAgente(input(), f.deps), { code: 'BOOKING_CAPACITY_EXCEEDED' });
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.value('reservas/' + ID).participantes, 19);
+  assert.equal(f.value('reservas/' + ID).pixCorrecaoPendente, undefined);
 });
 test('wrong verified phone/session/payment, missing confirmation, changed schedule and multi-group reject without provider writes', async () => {
   for (const [patch, code] of [[{ telefone: '5561888887777' }, 'AGENT_PIX_PHONE_MISMATCH'], [{ sessionId: 'whatsapp_5561888887777' }, 'AGENT_PIX_SESSION_MISMATCH'],

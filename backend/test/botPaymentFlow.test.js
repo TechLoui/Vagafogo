@@ -224,6 +224,10 @@ test('últimos lugares ficam protegidos antes de uma segunda cobrança ao Asaas'
   assert.equal(second.body.code, 'BOOKING_CAPACITY_EXCEEDED');
   assert.equal(memory.providerPosts.length, 1);
   assert.equal([...memory.rows.keys()].filter((path) => path.startsWith('reservas/')).length, 1);
+  const ownQuote = await agent.simularReservaAgente(draft({ reservaId: first.body.reservaId }));
+  assert.equal(ownQuote.disponivel, true, 'correction excludes only its own verified pending hold');
+  const wrongContact = await agent.simularReservaAgente(draft({ reservaId: first.body.reservaId, telefone: '5561888887777', sessionId: 'whatsapp_5561888887777' }));
+  assert.equal(wrongContact.disponivel, false, 'another contact cannot bypass the pending hold');
   const retry = await charge(checkout(), 'capacity-first-attempt');
   assert.deepEqual(retry.body, first.body);
   assert.equal(memory.providerPosts.length, 1);

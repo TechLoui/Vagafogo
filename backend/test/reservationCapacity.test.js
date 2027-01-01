@@ -19,6 +19,7 @@ test('últimas vagas incluem cobrança em andamento e liberam somente após a va
   assert.doesNotThrow(() => check(booking(), [{ ...held, capacidadeReservadaAte: new Date('2099-08-09T11:59:00Z') }]));
   assert.equal(reservaContaParaDisponibilidade({ ...held, naoConsomeDisponibilidade: true }, NOW.getTime()), false);
   assert.equal(reservaContaParaDisponibilidade({ ...held, status: 'cancelado' }, NOW.getTime()), false);
+  assert.throws(() => check(booking(), [{ ...held, participantes: 1, pixCorrecaoPendente: true, capacidadeParticipantesEmCorrecao: 2 }]), code('BOOKING_CAPACITY_EXCEEDED'));
 });
 
 test('combo usa horário próprio de cada atividade e não passa por horário já encerrado', () => {

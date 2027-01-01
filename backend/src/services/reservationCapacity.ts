@@ -37,6 +37,7 @@ export const pacoteIdsCapacidade = (reservation: Data, packages: Data[], combos:
 export const participantesCapacidade = (reservation: Data, packageId: string) => {
   const groups: Data[] = Array.isArray(reservation.gruposParticipacao) ? reservation.gruposParticipacao : [];
   const declared = Math.max(count(reservation.participantes ?? reservation.Participantes), sum(reservation.participantesPorTipo),
+    reservation.pixCorrecaoPendente === true ? count(reservation.capacidadeParticipantesEmCorrecao) : 0,
     count(reservation.adultos) + count(reservation.bariatrica) + count(reservation.criancas) + count(reservation.naoPagante ?? reservation.naoPagantes));
   if (groups.length) {
     const matching = groups.filter((group) => ids(group?.pacoteIds).includes(packageId));
@@ -47,6 +48,7 @@ export const participantesCapacidade = (reservation: Data, packageId: string) =>
 };
 
 export class ReservationCapacityError extends Error {
+  readonly status = 409;
   constructor(public readonly code: string, message: string) { super(message); }
 }
 

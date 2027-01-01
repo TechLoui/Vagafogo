@@ -9,6 +9,7 @@ import { normalizarDataNascimento } from "./customerBirthday";
 import { relogioReserva, participantesCapacidade, pacoteIdsCapacidade } from "./reservationCapacity";
 
 type AgentAvailabilityInput = {
+  reservaId?: unknown;
   dataNascimento?: unknown;
   tipoOferta?: unknown;
   ofertaId?: unknown;
@@ -751,6 +752,9 @@ export const simularReservaAgente = async (input: AgentAvailabilityInput) => {
     db.collection("reservas").where("Data", "==", date).get(),
   ]);
   const dayData = daySnapshot.exists ? daySnapshot.data()! : {};
+  const existingReservationId = clean(input.reservaId, 128);
+  const reservationPhone = canonicalLeadPhone(input.telefone)
+    || canonicalLeadPhone(/^whatsapp_(\d{10,15})$/.exec(clean(input.sessionId, 160))?.[1]);
   const weekday = new Date(`${date}T12:00:00-03:00`).getUTCDay();
   const reasons: string[] = [];
   const clock = relogioReserva();
@@ -782,6 +786,10 @@ export const simularReservaAgente = async (input: AgentAvailabilityInput) => {
     new Map([...reservationsSnapshot.docs, ...legacyReservationsSnapshot.docs].map((document) => [document.id, document])).forEach((document) => {
       const data = document.data();
       const reservation: Record<string, any> = { ...data, status: data.status ?? data.Status };
+      // Only the same pending reservation of the verified contact can be
+      // replaced during a correction; a new checkout still claims capacity.
+      if (document.id === existingReservationId && reservationPhone && !reservaEstaConfirmada(reservation)
+        && leadPhoneVariants(reservation.telefone ?? reservation.Telefone).includes(reservationPhone)) return;
       if (!reservaContaParaDisponibilidade(reservation)) return;
       const ids = new Set<string>([
         ...(Array.isArray(reservation.pacoteIds) ? reservation.pacoteIds.map(String) : []),
