@@ -22,6 +22,7 @@ export type AgentCheckoutHandoff = {
   perguntasPersonalizadas: AgentCheckoutAnswer[];
   confirmouCarteirinhaBariatrica: boolean;
   nome: string;
+  dataNascimento?: string;
   email: string;
   cpf: string;
   telefone: string;

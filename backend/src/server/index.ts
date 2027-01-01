@@ -33,7 +33,7 @@ import {
   processarEmailsConfirmacaoPendentes,
   tentarReenviarEmailConfirmacaoReserva,
 } from "../services/emailReservas";
-import { prepararBoasVindasWhatsapp } from "../services/whatsapp";
+
 import { enviarMensagemTransacionalPeloAgente } from "../services/agentTransactionalWhatsapp";
 import { enfileirarAlertaAtendimentoHumano, iniciarProcessadorAlertasAtendimentoHumano } from "../services/whatsappHumanHandoffAlerts";
 import { solicitarRemarcacaoReserva, decidirRemarcacaoReserva, obterContextoRemarcacao, iniciarProcessadorRemarcacoes } from "../services/reservationRescheduling";
@@ -69,7 +69,8 @@ import {
   processarConfirmacaoReservaWhatsapp,
 } from "../services/whatsappReservationConfirmations";
 import { iniciarProcessadorLembretesWhatsappDoDia } from "../services/whatsappDailyReminders";
-import { iniciarProcessadorAgradecimentosPendentes } from "../services/whatsappArrivalThanks";
+import { iniciarProcessadorAgradecimentosPendentes } from "../services/whatsappVisitThanks";
+import { normalizarDataNascimento } from '../services/customerBirthday';
 import { classificarDataDisparo, normalizarDataDisparo } from "../services/whatsappDispatchDate";
 import {
   iniciarLimpezaFilasWhatsappVencidas,
@@ -625,6 +626,13 @@ app.post('/atendimento/site/mensagem', async (req, res) => {
   const respostaInterativa = req.body?.respostaInterativa && typeof req.body.respostaInterativa === "object"
     && !Array.isArray(req.body.respostaInterativa) ? req.body.respostaInterativa : null;
   const bookingAtual = storedClientMessage.conversation.bookingUi;
+  if (respostaInterativa?.step === 'contact' && bookingAtual?.step === 'contact') {
+    const birthday = normalizarDataNascimento(respostaInterativa.dataNascimento);
+    if (birthday || respostaInterativa.whatsappMarketingOptIn === true) await salvarRascunhoReservaAgente({
+      sessionId, telefone: contactPhone, ...(birthday ? { dataNascimento: birthday } : {}),
+      ...(respostaInterativa.whatsappMarketingOptIn === true ? { whatsappMarketingOptIn: true } : {}),
+    });
+  }
   let participacao: Awaited<ReturnType<typeof validarParticipacaoSite>> | null = null;
   if (respostaInterativa?.step === "participants" && bookingAtual?.step === "participants" && !reschedulingContext.pendente) {
     participacao = await validarParticipacaoSite(respostaInterativa);
@@ -1457,7 +1465,11 @@ app.post('/internal/agente/ferramentas/link-cartao', exigirServicoAgente, async 
     const campaignAttribution = await obterAtribuicaoCampanhaPorTelefone(req.body?.telefone).catch(() => ({}));
     const affiliateContextToken = process.env.AFFILIATES_ENABLED === 'true'
       ? await obterContextoAfiliadoSessao(req.body?.sessionId) : undefined;
-    res.json(await criarLinkCartaoAgente({ ...(req.body ?? {}), ...campaignAttribution, affiliateContextToken }));
+    const draft = req.body?.sessionId ? await obterRascunhoReservaAgente(req.body) : null;
+    const draftDetails: Record<string, unknown> = draft?.dados ?? {};
+    res.json(await criarLinkCartaoAgente({ ...(req.body ?? {}),
+      ...(normalizarDataNascimento(draftDetails.dataNascimento) ? {dataNascimento: normalizarDataNascimento(draftDetails.dataNascimento)} : {}),
+      ...(draftDetails.whatsappMarketingOptIn === true ? {whatsappMarketingOptIn:true} : {}), ...campaignAttribution, affiliateContextToken }));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     res.status(message === 'FIREBASE_ADMIN_UNAVAILABLE' ? 503 : 400).json({ error: message });
@@ -1629,6 +1641,10 @@ app.post('/internal/agente/ferramentas/criar-pix', exigirServicoAgente, async (r
   try {
     const requestedSessionId = String(req.body?.sessionId ?? "").slice(0, 100);
     const fromSiteChat = requestedSessionId.startsWith("site_");
+    const contactDraft = requestedSessionId ? await obterRascunhoReservaAgente(req.body) : null;
+    const contactDetails: Record<string, unknown> = contactDraft?.dados ?? {};
+    if (normalizarDataNascimento(contactDetails.dataNascimento)) req.body.dataNascimento = normalizarDataNascimento(contactDetails.dataNascimento);
+    if (contactDetails.whatsappMarketingOptIn === true && req.body.whatsappMarketingOptIn === undefined) req.body.whatsappMarketingOptIn = true;
     // A cobranca nunca confia no valor ou na composicao enviados pela IA. Tudo
     // e recalculado no sistema Vagafogo imediatamente antes de criar o PIX.
     const disponibilidade = await simularReservaAgente(req.body ?? {});
@@ -1982,71 +1998,13 @@ app.post('/whatsapp/logout', exigirAdminCrm, async (_req, res) => {
 });
 
 app.post('/whatsapp/boas-vindas/:reservaId', exigirAdminCrm, async (req, res) => {
-  try {
-    const { reservaId } = req.params;
-    if (!reservaId) {
-      return res.status(400).json({ enviado: false, motivo: 'reserva_id_ausente' });
-    }
-
-    const { doc, getDoc, updateDoc } = await import('firebase/firestore');
-    const { db } = await import('../services/firebase');
-
-    const reservaRef = doc(db, 'reservas', reservaId);
-    const reservaSnap = await getDoc(reservaRef);
-    if (!reservaSnap.exists()) {
-      return res.status(404).json({ enviado: false, motivo: 'reserva_nao_encontrada' });
-    }
-
-    const reserva = reservaSnap.data() as Record<string, any>;
-
-    const validadeData = classificarDataDisparo(reserva.data ?? reserva.Data);
-    if (validadeData !== "valido") {
-      return res.status(409).json({
-        enviado: false,
-        motivo: validadeData === "expirado" ? "reserva_passada" : "data_reserva_invalida",
-      });
-    }
-
-    if (reserva.whatsappBoasVindasEnviado === true) {
-      return res.json({ enviado: false, motivo: 'ja_enviado' });
-    }
-    if (reserva.whatsappBoasVindasPendente === true) {
-      return res.json({ enviado: false, motivo: 'envio_agendado' });
-    }
-
-    const prepared = await prepararBoasVindasWhatsapp(reservaId, reserva);
-    const resultado = prepared.enviado && prepared.telefone && prepared.mensagem
-      ? await enviarMensagemTransacionalPeloAgente(
-        prepared.telefone,
-        prepared.mensagem,
-        `boas-vindas:${String(reserva.data ?? reserva.Data ?? "sem-data")}:${prepared.telefone}`,
-        reserva.nome ?? reserva.Nome,
-        {
-          dataLimite: normalizarDataDisparo(reserva.data ?? reserva.Data),
-          tipoDisparo: "boas_vindas_reserva",
-        },
-      )
-      : prepared;
-
-    if (resultado.enviado) {
-      await updateDoc(reservaRef, {
-        whatsappBoasVindasEnviado: true,
-        dataWhatsappBoasVindas: new Date(),
-        whatsappBoasVindasMensagem: resultado.mensagem ?? '',
-      });
-    } else if (resultado.motivo === "DISPATCH_PACED") {
-      await updateDoc(reservaRef, {
-        whatsappBoasVindasPendente: true,
-        whatsappBoasVindasStatus: "aguardando",
-        whatsappBoasVindasProximaTentativaEm: new Date(Date.now() + Math.max(1000, resultado.retryAfterMs ?? 60_000)),
-      });
-    }
-
-    res.json(resultado);
-  } catch (error: any) {
-    console.error('Erro ao enviar boas-vindas WhatsApp:', error);
-    res.status(500).json({ enviado: false, motivo: error?.message || 'erro' });
-  }
+ try {
+  const adminDb = obterFirestoreAdmin();
+  if (!adminDb) return res.status(503).json({enviado:false,motivo:'servico_indisponivel'});
+  const snapshot = await adminDb.collection('reservas').doc(req.params.reservaId).get();
+  if (!snapshot.exists) return res.status(404).json({ enviado: false, motivo: 'reserva_nao_encontrada' });
+  return res.json({ enviado: false, motivo: 'agradecimento_agendado', horario: '17:30', data: snapshot.data()!.data });
+ } catch { return res.status(500).json({ enviado: false, motivo: 'erro_consulta_reserva' }); }
 });
 
 // Reenvio manual de confirmacao WhatsApp (caso o webhook tenha falhado, por ex)

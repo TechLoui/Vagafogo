@@ -12,6 +12,7 @@ import { obterCamposRetencaoReservaNaAtualizacao } from "./reservaRetention";
 import { enviarEmailConfirmacaoReserva } from "./emailReservas";
 import { getDocs, collection, query, where, doc, getDoc, updateDoc } from "firebase/firestore";
 import { db } from "./firebase";
+import { normalizarDataNascimento } from "./customerBirthday";
 import { PerguntaPersonalizadaResposta } from "../types/perguntasPersonalizadas";
 import {
   PaymentAttemptContext,
@@ -357,6 +358,7 @@ type CreditCardHolderInfo = {
 export type CriarCobrancaPayload = {
   agentCheckoutToken?: string;
   nome: string;
+  dataNascimento?: string;
   email: string;
   valor: number;
   cpf: string;
@@ -400,6 +402,7 @@ export type CriarCobrancaResponse = {
 export async function criarCobrancaHandler(req: Request, res: Response): Promise<void> {
   const {
     nome,
+    dataNascimento,
     email,
     valor,
     cpf,
@@ -429,6 +432,11 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
     atribuicao,
     whatsappMarketingOptIn,
 } = req.body as CriarCobrancaPayload;
+
+  if (dataNascimento && !normalizarDataNascimento(dataNascimento)) {
+    res.status(400).json({ status: 'erro', error: 'Confira a data de nascimento do titular.' });
+    return;
+  }
 
   const horarioFormatado = horario?.toString().trim();
   const participantesPorTipoNormalizado = normalizarMapa(participantesPorTipo);
@@ -1047,6 +1055,7 @@ export async function criarCobrancaHandler(req: Request, res: Response): Promise
       naoPagante,
       participantesPorTipo: participantesPorTipoNormalizado,
       idadesPorTipo: validacaoIdades.idades,
+      ...(dataNascimento ? { dataNascimento: normalizarDataNascimento(dataNascimento) } : {}),
       gruposParticipacao: gruposParticipacaoNormalizados,
       pacoteIds: pacoteIdsNormalizados,
       comboId: comboIdNormalizado,

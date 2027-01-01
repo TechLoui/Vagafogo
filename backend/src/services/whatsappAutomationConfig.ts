@@ -1,5 +1,6 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { obterFirestoreAdmin } from "./firebaseAdmin";
+import { TEMPLATE_AGRADECIMENTO_VISITA } from './whatsappVisitThanks';
 
 const AUTOMATION_CONFIG_VERSION = 3;
 const TIMEZONE = "America/Sao_Paulo";
@@ -27,7 +28,15 @@ export const garantirConfiguracaoAutomacoesWhatsapp = async () => {
   const ref = db.collection("configuracoes").doc("whatsapp");
   const snapshot = await ref.get();
   const current = snapshot.exists ? snapshot.data() ?? {} : {};
-  if (Number(current.automacoesTransacionaisVersao ?? 0) >= AUTOMATION_CONFIG_VERSION) return false;
+  const newThanksConfig = Number(current.agradecimentoVisitaVersao ?? 0) < 1;
+  if (newThanksConfig) await ref.set({
+    agradecimentoVisitaVersao: 1,
+    agradecimentoVisitaAtivo: current.agradecimentoVisitaAtivo !== false,
+    horarioAgradecimentoVisita: current.horarioAgradecimentoVisita || '17:30',
+    mensagemAgradecimentoVisita: current.mensagemAgradecimentoVisita || TEMPLATE_AGRADECIMENTO_VISITA,
+    atualizadoEm: FieldValue.serverTimestamp(),
+  }, { merge: true });
+  if (Number(current.automacoesTransacionaisVersao ?? 0) >= AUTOMATION_CONFIG_VERSION) return newThanksConfig;
   const currentInternalMessage = String(current.mensagemAvisoNovaReservaEquipe ?? "").trim();
 
   await ref.set({

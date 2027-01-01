@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "crypto";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { obterFirestoreAdmin, obterStorageBucketAdmin } from "./firebaseAdmin";
+import { normalizarDataNascimento, aniversarioNoPeriodo } from "./customerBirthday";
 import {
   enviarMensagemWhatsappGerenciada,
   obterStatusWhatsApp,
@@ -10,6 +11,8 @@ import {
 } from "./whatsapp";
 
 export type CampaignSegment =
+  | "birthdayToday"
+  | "birthdayMonth"
   | "inactive90"
   | "inactive180"
   | "inactive365"
@@ -37,6 +40,8 @@ export type CriarCampanhaInput = {
 };
 
 type CampaignCustomer = {
+  birthDate?: string;
+  birthDateUpdatedAt?: number;
   phone: string;
   name: string;
   email?: string;
@@ -58,8 +63,10 @@ const CAMPAIGN_SENDING_ENABLED =
 const WORKER_INTERVAL_MS = Math.max(Number(process.env.WHATSAPP_CAMPAIGN_WORKER_MS ?? 15000), 5000);
 const TIMEZONE = "America/Sao_Paulo";
 const ACTIVE_STATUSES = ["agendada", "enviando"];
-const SEGMENTS: CampaignSegment[] = ["inactive90", "inactive180", "inactive365", "recurring", "brunch", "trail", "pending", "abandoned", "lost"];
+const SEGMENTS: CampaignSegment[] = ["birthdayToday", "birthdayMonth", "inactive90", "inactive180", "inactive365", "recurring", "brunch", "trail", "pending", "abandoned", "lost"];
 const SEGMENT_LABELS: Record<CampaignSegment, string> = {
+  birthdayToday: "Aniversariantes de hoje",
+  birthdayMonth: "Aniversariantes do mês",
   inactive90: "Sem visita há 90+ dias",
   inactive180: "Sem visita há 180+ dias",
   inactive365: "Sem visita há 1 ano",
@@ -250,6 +257,7 @@ const daysSince = (date: string) => {
 };
 
 const segmentMatches = (customer: CampaignCustomer, segment: CampaignSegment) => {
+  if (segment === 'birthdayToday' || segment === 'birthdayMonth') return aniversarioNoPeriodo(customer.birthDate, segment === 'birthdayToday' ? 'day' : 'month');
   const inactiveDays = customer.lastVisit ? daysSince(customer.lastVisit) : 0;
   if (segment === "inactive90") return Boolean(customer.lastVisit && inactiveDays >= 90);
   if (segment === "inactive180") return Boolean(customer.lastVisit && inactiveDays >= 180);
@@ -279,6 +287,7 @@ const loadAudience = async (segment: CampaignSegment, exclusionDays = 0) => {
   });
   const customers = new Map<string, CampaignCustomer>();
   const today = dateKey(new Date());
+  let withoutConsent = 0;
   let recordsWithPhone = 0;
 
   reservationsSnapshot.docs.forEach((document) => {
@@ -301,6 +310,12 @@ const loadAudience = async (segment: CampaignSegment, exclusionDays = 0) => {
       reservationIds: [],
     };
     existing.reservationIds.push(document.id);
+    const birthday = normalizarDataNascimento(raw.dataNascimento);
+    const birthdayAt = timestampMillis(raw.atualizadoEm ?? raw.criadoEm);
+    if (birthday && (!existing.birthDate || birthdayAt >= (existing.birthDateUpdatedAt ?? 0))) {
+      existing.birthDate = birthday;
+      existing.birthDateUpdatedAt = birthdayAt;
+    }
     if (confirmedPast) {
       existing.bookings += 1;
       if (!existing.lastVisit || date > existing.lastVisit) existing.lastVisit = date;
@@ -423,6 +438,7 @@ const loadAudience = async (segment: CampaignSegment, exclusionDays = 0) => {
     return {
       eligible,
       totalSegment: segmentCustomers.length,
+    withoutConsent,
       unknownIncluded,
       optedOut,
       recentlyContacted,
@@ -453,13 +469,17 @@ const loadAudience = async (segment: CampaignSegment, exclusionDays = 0) => {
       return;
     }
     if (contact?.marketingOptIn === true) customer.marketingPreference = true;
-    if (customer.marketingPreference !== true) unknownIncluded += 1;
+    if (customer.marketingPreference !== true) {
+      if (segment === 'birthdayToday' || segment === 'birthdayMonth') { withoutConsent += 1; return; }
+      unknownIncluded += 1;
+    }
     eligible.push(customer);
   });
 
   return {
     eligible,
     totalSegment: segmentCustomers.length,
+    withoutConsent,
     unknownIncluded,
     optedOut,
     recentlyContacted,
@@ -536,6 +556,7 @@ const writeCampaignRecipients = async (
       batch.set(recipientRef, {
         campanhaId: campaignRef.id,
         nome: customer.name,
+        dataNascimento: customer.birthDate ?? null,
         telefone: customer.phone,
         email: customer.email ?? null,
         status: "aguardando",
@@ -615,7 +636,7 @@ export const criarCampanhaWhatsapp = async (
     publicoSegmento: audience.totalSegment,
     publicoElegivel: audience.eligible.length,
     publicoEstimado: audience.eligible.length,
-    semConsentimento: 0,
+    semConsentimento: 'withoutConsent' in audience ? audience.withoutConsent : 0,
     semRespostaIncluida: audience.unknownIncluded,
     optOut: audience.optedOut,
     excluidosCampanhaRecente: audience.recentlyContacted,
@@ -643,7 +664,7 @@ export const criarCampanhaWhatsapp = async (
     id: campaignRef.id,
     publicoSegmento: audience.totalSegment,
     publicoElegivel: audience.eligible.length,
-    semConsentimento: 0,
+    semConsentimento: 'withoutConsent' in audience ? audience.withoutConsent : 0,
     semRespostaIncluida: audience.unknownIncluded,
     optOut: audience.optedOut,
     excluidosCampanhaRecente: audience.recentlyContacted,
@@ -728,7 +749,7 @@ export const atualizarCampanhaWhatsapp = async (
       publicoElegivel: audience.eligible.length,
       publicoEstimado: audience.eligible.length,
       aguardando: audience.eligible.length,
-      semConsentimento: 0,
+      semConsentimento: 'withoutConsent' in audience ? audience.withoutConsent : 0,
       semRespostaIncluida: audience.unknownIncluded,
       optOut: audience.optedOut,
       excluidosCampanhaRecente: audience.recentlyContacted,
@@ -785,7 +806,7 @@ export const iniciarCampanhaWhatsapp = async (campaignId: string) => {
       publicoElegivel: eligible,
       publicoEstimado: eligible,
       aguardando: eligible,
-      semConsentimento: 0,
+      semConsentimento: 'withoutConsent' in audience ? audience.withoutConsent : 0,
       semRespostaIncluida: audience.unknownIncluded,
       optOut: audience.optedOut,
       excluirRecebidosUltimosDias: exclusionDays,
@@ -1047,6 +1068,14 @@ const processCampaign = async (campaignRef: FirebaseFirestore.DocumentReference)
     }
 
     const recipientData = due.data();
+    if ((campaign.segmento === 'birthdayToday' || campaign.segmento === 'birthdayMonth')
+      && (!aniversarioNoPeriodo(recipientData.dataNascimento, campaign.segmento === 'birthdayToday' ? 'day' : 'month') || recipientData.consentimentoStatus !== 'sim')) {
+      const batch = campaignRef.firestore.batch();
+      batch.update(due.ref, { status: 'ignorado', ultimoErro: 'aniversario_fora_do_periodo_ou_sem_autorizacao', atualizadoEm: FieldValue.serverTimestamp() });
+      batch.update(campaignRef, { aguardando: FieldValue.increment(-1), ignoradas: FieldValue.increment(1), proximoDisparoEm: Timestamp.fromMillis(Date.now() + randomIntervalMs(campaign)), lockOwner: FieldValue.delete(), lockAte: FieldValue.delete() });
+      await batch.commit();
+      return;
+    }
     const exclusionDays = clamp(campaign.excluirRecebidosUltimosDias, 0, 3650, 30);
     const exclusion = await currentCampaignExclusionReason(
       campaignRef.firestore,

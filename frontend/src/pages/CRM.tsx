@@ -51,6 +51,7 @@ import {
 } from "react-icons/fa";
 import dayjs from "dayjs";
 import "dayjs/locale/pt-br";
+import { normalizarDataNascimento, aniversarioNoPeriodo } from "../utils/customerBirthday";
 import { auth, db } from "../../firebase";
 import logo from "../assets/logo.jpg";
 import heroImage from "../assets/Carrossel-1.jpg";
@@ -85,6 +86,8 @@ type PeriodKey = "today" | "7days" | "30days" | "month" | "lastMonth" | "custom"
 type FinanceOriginFilter = "all" | "manual" | "checkout" | "other";
 type BookingSource = Exclude<FinanceOriginFilter, "all">;
 type CampaignSegment =
+  | "birthdayToday"
+  | "birthdayMonth"
   | "inactive90"
   | "inactive180"
   | "inactive365"
@@ -161,6 +164,7 @@ type RawReservation = Record<string, unknown> & {
 };
 
 type CRMReservation = {
+  birthDate?: string;
   commercialAttribution?: unknown;
   id: string;
   name: string;
@@ -192,6 +196,7 @@ type CRMReservation = {
 };
 
 type Customer = {
+  birthDate?: string;
   id: string;
   name: string;
   phone: string;
@@ -387,6 +392,8 @@ const segmentMeta: Record<
   CampaignSegment,
   { label: string; description: string }
 > = {
+  birthdayToday: { label: "Aniversariantes de hoje", description: "Clientes com aniversário hoje e autorização para receber promoções." },
+  birthdayMonth: { label: "Aniversariantes do mês", description: "Clientes com aniversário neste mês e autorização para receber promoções." },
   inactive90: {
     label: "Sem visita há 90+ dias",
     description:
@@ -920,6 +927,7 @@ export function CRM() {
               return {
                 id: document.id,
                 name: String(rawValue(raw, "nome", "Nome") ?? "").trim(),
+                birthDate: normalizarDataNascimento(raw.dataNascimento),
                 commercialAttribution: raw.commercialAttribution,
                 email:
                   String(rawValue(raw, "email", "Email") ?? "").trim() ||
@@ -1296,6 +1304,7 @@ export function CRM() {
           name: reservation.name,
           phone: reservation.phone,
           email: reservation.email,
+          birthDate: reservation.birthDate || previous?.birthDate,
           bookings: (previous?.bookings ?? 0) + 1,
           total: (previous?.total ?? 0) + reservation.value,
           firstVisit:
@@ -1406,6 +1415,8 @@ export function CRM() {
     return phones.size;
   }, [agentLeads, journeyClock, journeys]);
   const audienceFor = (segment: CampaignSegment) => {
+    if (segment === "birthdayToday" || segment === "birthdayMonth")
+      return customers.filter((item) => aniversarioNoPeriodo(item.birthDate, segment === "birthdayToday" ? "day" : "month")).length;
     if (segment === "pending") return pendingReservations.length;
     if (segment === "abandoned")
       return journeys.filter(
@@ -1563,6 +1574,7 @@ export function CRM() {
             cliente: item.name,
             telefone: item.phone,
             email: item.email ?? "",
+        nascimento: item.birthDate ?? "",
             reservas: item.bookings,
             total: item.total,
             primeiraVisita: item.firstVisit,
@@ -2904,6 +2916,7 @@ function ReservationsSection({
                           <div>
                             <strong>{item.name}</strong>
                             <AgencyReservationBadge attribution={item.commercialAttribution} />
+                            {item.birthDate && <small>Nascimento: {dayjs(item.birthDate).format('DD/MM/YYYY')}</small>}
                             <small>
                               {formatPhone(item.phone) ||
                                 "Telefone não informado"}
@@ -3521,7 +3534,7 @@ function CustomersSection({ customers }: { customers: Customer[] }) {
   const [page, setPage] = useState(1);
   const visible = customers.filter(
     (item) =>
-      (segment === "Todos" || item.status === segment) &&
+      (segment === "Todos" || item.status === segment || segment === 'Aniversariantes do mês' && aniversarioNoPeriodo(item.birthDate, 'month') || segment === 'Aniversariantes de hoje' && aniversarioNoPeriodo(item.birthDate, 'day')) &&
       normalizeText(`${item.name} ${item.phone} ${item.email}`).includes(
         normalizeText(query),
       ),
@@ -3541,6 +3554,7 @@ function CustomersSection({ customers }: { customers: Customer[] }) {
         cliente: item.name,
         telefone: item.phone,
         email: item.email ?? "",
+        nascimento: item.birthDate ?? "",
         reservas: item.bookings,
         total: item.total,
         ultimaVisita: item.lastVisit,
@@ -3621,7 +3635,7 @@ function CustomersSection({ customers }: { customers: Customer[] }) {
             <option>Ativo</option>
             <option>Recorrente</option>
             <option>VIP</option>
-            <option>Inativo</option>
+            <option>Inativo</option><option>Aniversariantes de hoje</option><option>Aniversariantes do mês</option>
           </select>
         </div>
         {pageItems.length ? (
@@ -3644,6 +3658,7 @@ function CustomersSection({ customers }: { customers: Customer[] }) {
                     </em>
                   </div>
                   <div className="crm-customer-card__stats">
+                    <div><small>Nascimento</small><strong>{item.birthDate ? dayjs(item.birthDate).format('DD/MM/YYYY') : 'Não informado'}</strong></div>
                     <div>
                       <small>Reservas</small>
                       <strong>{item.bookings}</strong>

@@ -7,6 +7,7 @@ import { reservaEstaConfirmada } from "./reservaStatus";
 import { obterCamposRetencaoReservaNaCriacao } from "./reservaRetention";
 import { mapaIdadesInteiras } from "./reservaIdades";
 import type { CommercialAttribution } from "./affiliates";
+import { normalizarDataNascimento } from "./customerBirthday";
 
 const normalizarNumero = (valor: unknown) => {
   const numero = Number(valor);
@@ -138,6 +139,7 @@ const normalizarHorariosPorPacote = (horarios?: Record<string, string>) => {
 export type CriarReservaPayload = {
   reservaId?: string;
   nome: string;
+  dataNascimento?: string;
   cpf: string;
   email: string;
   valor: number;
@@ -170,6 +172,7 @@ export async function criarReserva(payload: CriarReservaPayload): Promise<string
   const {
     reservaId: reservaIdInformado,
     nome,
+    dataNascimento,
     cpf,
     email,
     valor,
@@ -237,6 +240,7 @@ export async function criarReserva(payload: CriarReservaPayload): Promise<string
 
   await setDoc(reservaRef, removerDadosCartao({
     nome,
+    ...(normalizarDataNascimento(dataNascimento) ? { dataNascimento: normalizarDataNascimento(dataNascimento) } : {}),
     cpf,
     email,
     valor,

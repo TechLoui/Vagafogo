@@ -9,6 +9,7 @@ import {
   FaUsers, FaUtensils, FaWhatsapp,
 } from "react-icons/fa";
 import { idadeParticipanteValida, limitesIdade, normalizarLimiteIdade, tipoExigeIdades } from "../utils/idadeParticipante";
+import { normalizarDataNascimento } from '../utils/customerBirthday';
 
 const API_BASE = (import.meta.env.VITE_API_BASE || "https://vagafogo-production.up.railway.app").replace(/\/+$/, "");
 const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -65,7 +66,8 @@ export type SiteBookingSelection = {
   horariosPorPacote: Record<string, string>;
 } | { step: "participants"; participantesPorTipo: Record<string, number>; idadesPorTipo: Record<string, number[]> }
   | { step: "guidance"; accepted: boolean }
-  | { step: "booking_mode"; mode: "self_service" | "guided" };
+  | { step: "booking_mode"; mode: "self_service" | "guided" }
+  | { step: "contact"; dataNascimento?: string; whatsappMarketingOptIn?: boolean };
 
 const validCpf = (input: string) => {
   const cpf = input.replace(/\D/g, "");
@@ -189,6 +191,8 @@ export function SiteBookingForm({ ui, sending, onAnswer, progress, onProgress, s
     ...progress.ages,
   }));
   const [fullName, setFullName] = useState("");
+  const [dataNascimento, setDataNascimento] = useState('');
+  const [birthdayMarketingOptIn, setBirthdayMarketingOptIn] = useState(false);
   const [email, setEmail] = useState("");
   const [cpf, setCpf] = useState("");
   const [pet, setPet] = useState("");
@@ -413,6 +417,7 @@ export function SiteBookingForm({ ui, sending, onAnswer, progress, onProgress, s
         idadesPorTipo,
       });
     } else if (step === "contact") {
+      if (dataNascimento && !normalizarDataNascimento(dataNascimento)) { setError('Confira a data de nascimento.'); return; }
       if ((needsName && fullName.trim().split(/\s+/).length < 2) || (needsEmail && !email.includes("@")) || (needsCpf && !validCpf(cpf)) || (needsPet && !pet)) {
         setError("Confira os dados solicitados para continuar."); return;
       }
@@ -422,7 +427,7 @@ export function SiteBookingForm({ ui, sending, onAnswer, progress, onProgress, s
         needsCpf ? `CPF: ${cpf.replace(/\D/g, "")}` : "",
         needsPet ? (pet === "yes" ? "Vamos levar pet" : "Não vamos levar pet") : fields.includes("presenca de pet") ? "Não vamos levar pet" : "",
       ].filter(Boolean);
-      await answer(`${parts.join(". ")}.`);
+      await answer(`${parts.join(". ")}.`, undefined, { step: 'contact', ...(dataNascimento ? { dataNascimento } : {}), ...(birthdayMarketingOptIn ? { whatsappMarketingOptIn: true } : {}) });
     }
   };
 
@@ -653,7 +658,7 @@ export function SiteBookingForm({ ui, sending, onAnswer, progress, onProgress, s
           </div>
         ))}
 
-        {step === "contact" && <div className="space-y-2.5">{needsName && <label className="block text-xs font-semibold">Nome completo<input value={fullName} onChange={(event) => setFullName(event.target.value.slice(0, 120))} autoComplete="name" required className={inputClass} /></label>}{needsEmail && <label className="block text-xs font-semibold">E-mail<input value={email} onChange={(event) => setEmail(event.target.value.slice(0, 160))} type="email" autoComplete="email" required className={inputClass} /></label>}{needsCpf && <label className="block text-xs font-semibold">CPF<input value={cpf} onChange={(event) => setCpf(event.target.value.slice(0, 14))} inputMode="numeric" required className={inputClass} /></label>}{needsPet && <div role="group" aria-label="Vai levar pet?" className="text-xs font-semibold"><span className="block">Vai levar pet?</span><div className="mt-1.5 grid grid-cols-2 gap-2">{([ ["yes", "Sim"], ["no", "Não"] ] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={pet === value} onClick={() => setPet(value)} className={`min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#20745a] ${pet === value ? "border-[#20745a] bg-[#e7f3e9] text-[#184f3c]" : "border-[#cddfcf] bg-white text-[#305944] hover:border-[#20745a]"}`}>{label}</button>)}</div>{petRestricted && <span className="mt-1 block font-normal text-amber-800">Pets não entram na trilha.</span>}</div>}</div>}
+        {step === "contact" && <div className="space-y-2.5"><label className="block text-xs font-semibold">Data de nascimento do titular (opcional)<input type="date" autoComplete="bday" max={today()} value={dataNascimento} onChange={(event) => setDataNascimento(event.target.value)} className={inputClass} /><span className="mt-1 block font-normal text-slate-500">Para lembrarmos do seu aniversário.</span></label><label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={birthdayMarketingOptIn} onChange={(event) => setBirthdayMarketingOptIn(event.target.checked)} className="mt-1" />Quero receber novidades e promoções de aniversário pelo WhatsApp. Posso cancelar respondendo SAIR.</label>{needsName && <label className="block text-xs font-semibold">Nome completo<input value={fullName} onChange={(event) => setFullName(event.target.value.slice(0, 120))} autoComplete="name" required className={inputClass} /></label>}{needsEmail && <label className="block text-xs font-semibold">E-mail<input value={email} onChange={(event) => setEmail(event.target.value.slice(0, 160))} type="email" autoComplete="email" required className={inputClass} /></label>}{needsCpf && <label className="block text-xs font-semibold">CPF<input value={cpf} onChange={(event) => setCpf(event.target.value.slice(0, 14))} inputMode="numeric" required className={inputClass} /></label>}{needsPet && <div role="group" aria-label="Vai levar pet?" className="text-xs font-semibold"><span className="block">Vai levar pet?</span><div className="mt-1.5 grid grid-cols-2 gap-2">{([ ["yes", "Sim"], ["no", "Não"] ] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={pet === value} onClick={() => setPet(value)} className={`min-h-11 rounded-xl border px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#20745a] ${pet === value ? "border-[#20745a] bg-[#e7f3e9] text-[#184f3c]" : "border-[#cddfcf] bg-white text-[#305944] hover:border-[#20745a]"}`}>{label}</button>)}</div>{petRestricted && <span className="mt-1 block font-normal text-amber-800">Pets não entram na trilha.</span>}</div>}</div>}
 
         {step === "summary" && <div className="grid grid-cols-2 gap-2"><button type="button" disabled={sending} onClick={() => void answer("Sim, confirmo que o resumo desta reserva está correto. Pode prosseguir.")} className="flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-xl bg-[#20745a] px-2 py-2.5 text-center text-xs font-semibold text-white disabled:opacity-50 sm:text-sm"><FaCheck className="shrink-0" aria-hidden="true" /> Está correto</button><button type="button" disabled={sending} onClick={() => void answer("Não, quero corrigir o resumo antes de pagar.")} className="flex min-h-12 min-w-0 items-center justify-center rounded-xl border border-[#cddfcf] bg-white px-2 py-2.5 text-center text-xs font-semibold text-[#305944] disabled:opacity-50 sm:text-sm">Quero corrigir</button></div>}
 

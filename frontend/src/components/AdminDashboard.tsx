@@ -17,6 +17,7 @@ import {
 } from '../utils/reservaStatus';
 import { camposRegistroPagamentoManual, pagamentoAsaasNoEditor } from '../utils/registroPagamentoManual';
 import { reservaManualNaExibicao } from '../utils/classificacaoPagamentoReserva';
+import { normalizarDataNascimento } from '../utils/customerBirthday';
 import { preencherReservaAsaas } from '../utils/preenchimentoReservaAsaas';
 import { RegistroPagamentoAsaas, ReservaRespostasEditor } from './RegistroPagamentoAsaas';
 import {
@@ -500,6 +501,9 @@ type WhatsappStatusPayload = {
 };
 
 interface WhatsappConfig {
+  agradecimentoVisitaAtivo?: boolean;
+  horarioAgradecimentoVisita?: string;
+  mensagemAgradecimentoVisita?: string;
   ativo: boolean;
   assuntoConfirmacaoEmail: string;
   mensagemConfirmacaoAutomatica: string;
@@ -559,6 +563,9 @@ interface TipoCliente {
 }
 
 interface Reserva {
+  dataNascimento?: string;
+  whatsappMarketingOptIn?: boolean;
+  whatsappMarketingOptInAtualizadoEm?: Date;
 
   commercialAttribution?: unknown;
 
@@ -2102,6 +2109,9 @@ export default function AdminDashboard() {
     mensagemConfirmacaoManual: whatsappTemplateMensagemManualPadrao,
     mensagemBoasVindas: whatsappTemplateBoasVindasPadrao,
     modelosMensagemManual: [],
+    agradecimentoVisitaAtivo: true,
+    horarioAgradecimentoVisita: '17:30',
+    mensagemAgradecimentoVisita: 'Olá, {nome}! 🌿 Sou a Jatobá, da Fazenda Vagafogo.\n\nObrigada pela visita de hoje! Esperamos que você e seu grupo tenham aproveitado os sabores, a natureza e os bons momentos por aqui.\n\nFoi uma alegria receber vocês. Quando quiserem voltar, estaremos por aqui! 💚',
     whatsappConfirmacaoAtiva: true,
     whatsappMensagemConfirmacao: whatsappTemplateConfirmacaoPagamentoPadrao,
     avisoNovaReservaEquipeAtivo: true,
@@ -3321,9 +3331,9 @@ export default function AdminDashboard() {
   }, [dadosExemploWhatsapp, whatsappConfig.mensagemConfirmacaoManual]);
 
   const mensagemPreviewDisparadorAgradecimento = useMemo(() => {
-    const template = whatsappConfig.mensagemBoasVindas || whatsappTemplateBoasVindasPadrao;
+    const template = whatsappConfig.mensagemAgradecimentoVisita || 'Olá, {nome}! 🌿 Obrigada pela visita de hoje à Fazenda Vagafogo. Foi uma alegria receber vocês! 💚';
     return montarMensagemWhatsApp(template, dadosExemploWhatsapp);
-  }, [dadosExemploWhatsapp, whatsappConfig.mensagemBoasVindas]);
+  }, [dadosExemploWhatsapp, whatsappConfig.mensagemAgradecimentoVisita]);
 
   const mensagemPreviewAvisoNovaReserva = useMemo(() => {
     const template = limparModeloAvisoEquipe(whatsappConfig.mensagemAvisoNovaReservaEquipe || whatsappTemplateAvisoNovaReservaPadrao);
@@ -4228,27 +4238,6 @@ export default function AdminDashboard() {
 
       });
 
-      // Quando MARCA chegada, dispara mensagem de boas-vindas no WhatsApp do cliente
-      if (!chegou) {
-        try {
-          const token = await auth.currentUser?.getIdToken();
-          const resp = await fetch(`${API_BASE}/whatsapp/boas-vindas/${reserva.id}`, {
-            method: 'POST',
-            headers: token ? { Authorization: `Bearer ${token}` } : {},
-          });
-          const data = await resp.json().catch(() => ({}));
-          if (data?.enviado) {
-            setFeedback({ type: 'success', message: 'Chegada marcada e mensagem de boas-vindas enviada via WhatsApp.' });
-          } else if (data?.motivo === 'ja_enviado') {
-            // silencioso — boas-vindas já tinha sido enviado antes
-          } else if (data?.motivo) {
-            console.warn('[whatsapp] boas-vindas nao enviado:', data.motivo);
-          }
-        } catch (whatsErr) {
-          console.warn('Falha ao enviar boas-vindas WhatsApp:', whatsErr);
-        }
-      }
-
     } catch (error) {
 
       console.error('Erro ao atualizar chegada:', error);
@@ -4961,10 +4950,14 @@ export default function AdminDashboard() {
       const bariatrica =
         obterValorPorTipoNome(participantesPorTipo, tiposClientesAtivos, 'bariat') ?? 0;
 
+      if (editReserva.dataNascimento && !normalizarDataNascimento(editReserva.dataNascimento)) {
+        setFeedback({type:'error',message:'Confira a data de nascimento do titular.'}); return;
+      }
       const { id, ...restante } = editReserva;
 
       const payload = {
         ...restante,
+        ...(editReserva.dataNascimento ? {dataNascimento: normalizarDataNascimento(editReserva.dataNascimento) || ""} : {}),
         ...(reservaEhManual(editReserva) && editReserva.pagamentoRegistradoNoAsaas === true
           ? preencherReservaAsaas(editReserva, pacotesSelecionados) : {}),
         ...camposRegistroPagamentoManual({ ...editReserva, status: statusAtual }, reservaOriginalEmEdicao, new Date()),
@@ -5239,6 +5232,9 @@ export default function AdminDashboard() {
           mensagemConfirmacaoAutomatica,
           mensagemConfirmacaoManual,
           mensagemBoasVindas,
+          agradecimentoVisitaAtivo: rawLegado.agradecimentoVisitaAtivo !== false,
+          horarioAgradecimentoVisita: rawLegado.horarioAgradecimentoVisita || '17:30',
+          mensagemAgradecimentoVisita: rawLegado.mensagemAgradecimentoVisita || 'Olá, {nome}! 🌿 Sou a Jatobá, da Fazenda Vagafogo.\n\nObrigada pela visita de hoje! Esperamos que você e seu grupo tenham aproveitado os sabores, a natureza e os bons momentos por aqui.\n\nFoi uma alegria receber vocês. Quando quiserem voltar, estaremos por aqui! 💚',
           modelosMensagemManual,
           whatsappConfirmacaoAtiva,
           whatsappMensagemConfirmacao,
@@ -5461,6 +5457,9 @@ export default function AdminDashboard() {
           doc(db, 'configuracoes', 'whatsapp'),
           {
             mensagemBoasVindas,
+            agradecimentoVisitaAtivo: whatsappConfig.agradecimentoVisitaAtivo !== false,
+            horarioAgradecimentoVisita: whatsappConfig.horarioAgradecimentoVisita || '17:30',
+            mensagemAgradecimentoVisita: (whatsappConfig.mensagemAgradecimentoVisita || '').trim(),
             // Disparo automatico de WhatsApp quando reserva e paga
             confirmacaoAutomaticaAtiva: whatsappConfig.whatsappConfirmacaoAtiva ?? false,
             mensagemConfirmacaoAutomatica: (whatsappConfig.whatsappMensagemConfirmacao ?? '').trim(),
@@ -5860,6 +5859,7 @@ export default function AdminDashboard() {
     | 'mensagemConfirmacaoAutomatica'
     | 'mensagemConfirmacaoManual'
     | 'mensagemBoasVindas'
+    | 'mensagemAgradecimentoVisita'
     | 'mensagemLembreteDia';
 
   const inserirPlaceholderWhatsapp = (campo: WhatsappMensagemKey, placeholder: string) => {
@@ -10918,6 +10918,10 @@ export default function AdminDashboard() {
                 <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto bg-slate-50/40 px-4 py-5 sm:px-6">
 
                   <div className="grid gap-5 md:grid-cols-2">
+<label className="text-xs font-semibold uppercase text-slate-500">Data de nascimento do titular (opcional)<input type="date" autoComplete="bday" max={new Intl.DateTimeFormat('en-CA', {timeZone:'America/Sao_Paulo'}).format(new Date())} value={editReserva.dataNascimento || ''} onChange={(event) => setEditReserva({...editReserva, dataNascimento:event.target.value})} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /></label>
+<label className="flex items-start gap-2 text-xs text-slate-600"><input type="checkbox" checked={editReserva.whatsappMarketingOptIn === true} onChange={(event) => setEditReserva({...editReserva, whatsappMarketingOptIn:event.target.checked, whatsappMarketingOptInAtualizadoEm:new Date()})} />O titular autorizou receber novidades e promoções de aniversário pelo WhatsApp.</label>
+
+
 
                   <label className="text-xs font-semibold uppercase text-slate-500">
 
@@ -14919,24 +14923,28 @@ export default function AdminDashboard() {
 
             <div id="whatsapp-agradecimento" tabIndex={-1} className="admin-whatsapp-section admin-whatsapp-card--gratitude rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="border-b border-slate-100 pb-4">
-                <h3 className="text-lg font-semibold text-slate-900">Agradecimento após a chegada</h3>
-                <p className="text-sm text-slate-500">Mensagem automática enviada ao cliente quando a equipe confirma a chegada.</p>
+                <h3 className="text-lg font-semibold text-slate-900">Agradecimento após a visita</h3>
+                <p className="text-sm text-slate-500">No horário programado de Brasília, para todas as reservas pagas e ativas da data da visita. Um envio por contato no dia, sem precisar marcar chegada.</p>
               </div>
 
               <div className="mt-4 space-y-4">
+ <div className="grid gap-4 rounded-xl border border-emerald-100 bg-emerald-50/40 p-4 sm:grid-cols-2">
+ <label className="flex items-center gap-3 text-sm font-medium text-slate-700"><input type="checkbox" checked={whatsappConfig.agradecimentoVisitaAtivo !== false} onChange={(event) => setWhatsappConfig((prev) => ({...prev, agradecimentoVisitaAtivo: event.target.checked}))} /> Agradecimento diário ativo</label>
+ <label className="text-xs font-semibold text-slate-600">Horário de Brasília<input type="time" min="12:00" max="21:59" value={whatsappConfig.horarioAgradecimentoVisita || '17:30'} onChange={(event) => setWhatsappConfig((prev) => ({...prev, horarioAgradecimentoVisita: event.target.value}))} className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" /></label>
+ </div>
                 <label className="text-xs font-semibold uppercase text-slate-500">
                   Mensagem do disparador
                   <textarea
-                    value={whatsappConfig.mensagemBoasVindas}
+                    value={whatsappConfig.mensagemAgradecimentoVisita}
                     onChange={(e) =>
                       setWhatsappConfig((prev) => ({
                         ...prev,
-                        mensagemBoasVindas: e.target.value,
+                        mensagemAgradecimentoVisita: e.target.value,
                       }))
                     }
                     className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 shadow-sm focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200"
                     rows={6}
-                    placeholder={whatsappTemplateBoasVindasPadrao}
+                    placeholder="Olá, {nome}! Obrigada pela visita de hoje à Fazenda Vagafogo!"
                   />
                 </label>
 
@@ -14945,7 +14953,7 @@ export default function AdminDashboard() {
                     <button
                       key={'boasvindas-' + placeholder}
                       type="button"
-                      onClick={() => inserirPlaceholderWhatsapp('mensagemBoasVindas', placeholder)}
+                      onClick={() => inserirPlaceholderWhatsapp('mensagemAgradecimentoVisita', placeholder)}
                       className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 transition hover:border-emerald-300 hover:text-emerald-600"
                     >
                       {placeholder}
@@ -14967,7 +14975,7 @@ export default function AdminDashboard() {
                   onClick={() =>
                     setWhatsappConfig((prev) => ({
                       ...prev,
-                      mensagemBoasVindas: whatsappTemplateBoasVindasPadrao,
+                      mensagemAgradecimentoVisita: 'Olá, {nome}! 🌿 Sou a Jatobá, da Fazenda Vagafogo.\n\nObrigada pela visita de hoje! Foi uma alegria receber vocês. Esperamos ver vocês novamente! 💚',
                     }))
                   }
                   className="inline-flex items-center justify-center gap-2 rounded-full border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 transition hover:border-slate-300 hover:text-slate-800"

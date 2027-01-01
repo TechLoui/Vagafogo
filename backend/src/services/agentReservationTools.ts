@@ -5,8 +5,10 @@ import { normalizarStatusReserva, reservaContaParaOcupacao, reservaEstaConfirmad
 import { classeInfantil, mapaIdadesInteiras, regraIdade, validarIdadesPorTipo } from "./reservaIdades";
 import { validateAffiliateContext } from "./affiliatesReferral";
 import { cpfDoTitular, localizarReservasPorCpf, normalizarCpfConsulta } from "./publicBookingData";
+import { normalizarDataNascimento } from "./customerBirthday";
 
 type AgentAvailabilityInput = {
+  dataNascimento?: unknown;
   tipoOferta?: unknown;
   ofertaId?: unknown;
   pacoteId?: unknown;
@@ -1241,6 +1243,7 @@ export const criarLinkCartaoAgente = async (input: AgentAvailabilityInput) => {
     perguntasPersonalizadas: customQuestionAnswers(input.perguntasPersonalizadas),
     confirmouCarteirinhaBariatrica: input.confirmouCarteirinhaBariatrica === true,
     nome,
+    ...(normalizarDataNascimento(input.dataNascimento) ? { dataNascimento: normalizarDataNascimento(input.dataNascimento) } : {}),
     email,
     cpf,
     telefone,
@@ -1376,6 +1379,7 @@ export const criarLinkPixExistenteAgente = async (input: {
     perguntasPersonalizadas: customQuestionAnswers(reservation.perguntasPersonalizadas),
     confirmouCarteirinhaBariatrica: reservation.confirmouCarteirinhaBariatrica === true,
     nome: clean(reservation.nome, 160),
+    ...(normalizarDataNascimento(reservation.dataNascimento) ? { dataNascimento: normalizarDataNascimento(reservation.dataNascimento) } : {}),
     email: clean(reservation.email, 240),
     cpf: String(reservation.cpf ?? "").replace(/\D/g, ""),
     telefone: reservationPhone,
@@ -1453,7 +1457,7 @@ export const obterCheckoutAgentePublico = async (tokenValue: unknown) => {
   const fields = [
     "version", "tipo", "checkoutToken", "paymentIdempotencyKey", "tipoOferta", "ofertaId", "ofertaNome", "pacoteIds",
     "data", "horario", "horariosPorPacote", "participantesPorTipo", "idadesPorTipo", "perguntasPersonalizadas",
-    "confirmouCarteirinhaBariatrica", "nome", "email", "cpf", "telefone", "temPet", "whatsappMarketingOptIn",
+    "confirmouCarteirinhaBariatrica", "nome", "dataNascimento", "email", "cpf", "telefone", "temPet", "whatsappMarketingOptIn",
     "formaPagamento", "valorValidado", "reservaId", "paymentId", "pixKey", "qrCodeImage", "pixExpirationDate",
     "sessionId", "campaignId", "recipientId", "geradoEm", "expiraEm",
   ];
@@ -1530,6 +1534,11 @@ const buildReservationDraftPatch = (input: AgentReservationDraftInput) => {
   copyText("data", 20);
   copyText("horario", 20);
   copyText("nome", 160);
+  if (owns(input, 'dataNascimento')) {
+    const birthday = normalizarDataNascimento(input.dataNascimento);
+    if (input.dataNascimento && !birthday) throw new Error('AGENT_BIRTH_DATE_INVALID');
+    if (birthday) patch.dataNascimento = birthday;
+  }
   copyText("email", 240);
   if (owns(input, "cpf")) {
     const cpf = String(input.cpf ?? "").replace(/\D/g, "");

@@ -22,6 +22,7 @@ import {
 import type { AgentCheckoutHandoff } from "../features/agentCheckout";
 import { knownBookingParticipants, knownBookingTimes } from "../utils/bookingPrefill";
 import { idadeParticipanteValida, limitesIdade, normalizarLimiteIdade, tipoExigeIdades } from "../utils/idadeParticipante";
+import { normalizarDataNascimento } from "../utils/customerBirthday";
 
 type PerguntaCondicional = {
   condicao: "sim" | "nao";
@@ -311,7 +312,7 @@ const somarGruposParticipacao = (grupos?: Array<{ participantesPorTipo?: Record<
   }, 0);
 };
 
-type PersonalField = "nome" | "email" | "cpf" | "telefone";
+type PersonalField = "nome" | "email" | "cpf" | "telefone" | "dataNascimento";
 type EtapaReserva = 0 | 1 | 2 | 3 | 4;
 type FormaPagamento = "CREDIT_CARD" | "PIX";
 type SubEtapaPagamento =
@@ -562,6 +563,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
 
   // Formulário
   const [nome, setNome] = useState<string>("");
+  const [dataNascimento, setDataNascimento] = useState("");
   const [email, setEmail] = useState<string>("");
   const [telefone, setTelefone] = useState<string>("");
   const [whatsappMarketingOptIn, setWhatsappMarketingOptIn] = useState(false);
@@ -623,6 +625,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const pacotesRef = useRef<HTMLDivElement | null>(null);
   const nomeRef = useRef<HTMLInputElement | null>(null);
+  const nascimentoRef = useRef<HTMLInputElement | null>(null);
   const emailRef = useRef<HTMLInputElement | null>(null);
   const cpfRef = useRef<HTMLInputElement | null>(null);
   const telefoneRef = useRef<HTMLInputElement | null>(null);
@@ -726,6 +729,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
     setEtapa(0);
     setSelectedPackages([]);
     setNome("");
+    setDataNascimento("");
     setEmail("");
     setTelefone("");
     setWhatsappMarketingOptIn(false);
@@ -795,10 +799,12 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
     });
   }, []);
 
-  const personalFields: PersonalField[] = ["nome", "email", "cpf", "telefone"];
+  const personalFields: PersonalField[] = ["nome", "email", "cpf", "telefone", "dataNascimento"];
 
   const getPersonalFieldError = (field: PersonalField) => {
     switch (field) {
+      case "dataNascimento":
+        return dataNascimento && !normalizarDataNascimento(dataNascimento) ? "Confira sua data de nascimento." : "";
       case "nome": {
         const valor = nome.trim();
         if (!valor) return "Informe seu nome completo.";
@@ -840,6 +846,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
       "email",
       "cpf",
       "telefone",
+      "dataNascimento",
       "cartaoNome",
       "cartaoNumero",
       "cartaoValidade",
@@ -863,6 +870,8 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
           return cpfRef.current;
         case "telefone":
           return telefoneRef.current;
+        case "dataNascimento":
+          return nascimentoRef.current;
         case "data":
           return dataRef.current;
         case "horario":
@@ -1141,6 +1150,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
     setHorario(initialAgentCheckout.horario);
     setHorariosPorPacote(initialAgentCheckout.horariosPorPacote);
     setNome(initialAgentCheckout.nome);
+    setDataNascimento(normalizarDataNascimento(initialAgentCheckout.dataNascimento) || '');
     setEmail(initialAgentCheckout.email);
     const phoneDigits = onlyNumbers(initialAgentCheckout.telefone);
     setTelefone(formatPhone(phoneDigits.startsWith("55") && phoneDigits.length > 11 ? phoneDigits.slice(2) : phoneDigits));
@@ -2986,6 +2996,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
 
       const payload: any = {
         nome,
+        ...(dataNascimento ? { dataNascimento: normalizarDataNascimento(dataNascimento) } : {}),
         email,
         valor: total,
         cpf,
@@ -3432,6 +3443,16 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
           )}
         </div>
       </div>
+      <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 p-3 sm:p-4">
+        <label htmlFor="booking-birthday" className="mb-1.5 block text-xs font-semibold text-slate-700">Data de nascimento do titular <span className="font-normal text-slate-500">(opcional)</span></label>
+        <input id="booking-birthday" type="date" autoComplete="bday" ref={nascimentoRef} value={dataNascimento}
+          max={new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date())}
+          onChange={(event) => { setDataNascimento(event.target.value); setFieldError('dataNascimento'); }}
+          onBlur={() => validatePersonalField('dataNascimento')} className={getInputClasses('dataNascimento')}
+          aria-describedby="booking-birthday-help" aria-invalid={Boolean(formErrors.dataNascimento)} />
+        <p id="booking-birthday-help" className="mt-1.5 text-xs text-slate-500">Para lembrarmos do seu aniversário. Promoções são enviadas somente com sua autorização abaixo.</p>
+        {formErrors.dataNascimento && <p role="alert" className="mt-1 text-sm text-red-600">{formErrors.dataNascimento}</p>}
+      </div>
       {!initialAgentCheckout && <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-xl border border-emerald-100 bg-emerald-50/70 px-3 py-2.5 text-slate-600 sm:mt-4 sm:px-4 sm:py-3">
         <input
           type="checkbox"
@@ -3440,7 +3461,7 @@ export function BookingSection({ initialExperience, initialPackageId, initialCom
           className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600 sm:mt-1"
         />
         <span className="min-w-0 text-[11px] leading-4 sm:text-xs sm:leading-5">
-          Quero receber ajuda para concluir a reserva e novidades pelo WhatsApp. É opcional; cancelo respondendo <strong>SAIR</strong>.
+          Quero receber ajuda para concluir a reserva, novidades e promoções de aniversário pelo WhatsApp. É opcional; cancelo respondendo <strong>SAIR</strong>.
         </span>
       </label>}
     </div>
